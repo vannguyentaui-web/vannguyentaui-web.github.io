@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NES Emulator (JSNES)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #12121a;
+      color: #f0f0f5;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    h1 { margin-bottom: 12px; color: #ff4757; letter-spacing: 1px; }
+    .container {
+      background: #1e1e2e;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      max-width: 600px;
+      width: 100%;
+    }
+    canvas {
+      background: #000;
+      width: 512px;
+      height: 480px;
+      max-width: 100%;
+      image-rendering: pixelated;
+      border: 4px solid #3a3a52;
+      border-radius: 6px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      width: 100%;
+      justify-content: center;
+    }
+    select, button, .file-label {
+      padding: 10px 14px;
+      border-radius: 6px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    select {
+      background: #2b2b40;
+      color: #fff;
+      border: 1px solid #4a4a6a;
+      flex: 1;
+      min-width: 200px;
+    }
+    button, .file-label {
+      background: #ff4757;
+      color: #fff;
+      transition: background 0.2s;
+    }
+    button:hover, .file-label:hover { background: #e84118; }
+    button.secondary { background: #3742fa; }
+    button.secondary:hover { background: #2f3542; }
+    input[type="file"] { display: none; }
+    #status {
+      font-size: 13px;
+      color: #a4b0be;
+      min-height: 18px;
+    }
+    .key-guide {
+      width: 100%;
+      background: #151521;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #ced6e0;
+    }
+    .key-guide strong { color: #ffa502; }
+  </style>
+</head>
+<body>
+  <h1>🎮 NES Emulator (JSNES)</h1>
+
+  <div class="container">
+    <canvas id="nes-canvas" width="256" height="240"></canvas>
+
+    <div class="controls">
+      <!-- Sample ROM list: place your .nes files inside roms/ with matching names -->
+      <select id="rom-select">
+        <option value="">-- Select a sample ROM (roms/) --</option>
+        <option value="roms/super_mario_bros.nes">Super Mario Bros (roms/super_mario_bros.nes)</option>
+        <option value="roms/contra.nes">Contra (roms/contra.nes)</option>
+        <option value="roms/battle_city.nes">Battle City (roms/battle_city.nes)</option>
+        <option value="roms/mega_man_2.nes">Mega Man 2 (roms/mega_man_2.nes)</option>
+        <option value="roms/adventure_island.nes">Adventure Island (roms/adventure_island.nes)</option>
+        <option value="roms/tetris.nes">Tetris (roms/tetris.nes)</option>
+      </select>
+      <button id="load-sample-btn" class="secondary">Load Sample</button>
+    </div>
+
+    <div class="controls">
+      <label class="file-label">
+        📂 Choose .nes File
+        <input type="file" id="rom-file" accept=".nes" />
+      </label>
+      <button id="reset-btn" class="secondary">Reset</button>
+    </div>
+
+    <div id="status">Ready. Select a .nes ROM to start.</div>
+
+    <div class="key-guide">
+      <strong>Controls (Player 1):</strong><br />
+      Move: <strong>Arrow Keys (↑ ↓ ← →)</strong> &nbsp;|&nbsp;
+      A: <strong>Z</strong> &nbsp;|&nbsp;
+      B: <strong>X</strong><br />
+      Select: <strong>Shift</strong> &nbsp;|&nbsp;
+      Start: <strong>Enter</strong>
+    </div>
+  </div>
+
+  <!-- Load JSNES from CDN -->
+  <script src="https://unpkg.com/jsnes/dist/jsnes.min.js"></script>
+  <script>
+    const SCREEN_WIDTH = 256;
+    const SCREEN_HEIGHT = 240;
+    const FRAMEBUFFER_SIZE = SCREEN_WIDTH * SCREEN_HEIGHT;
+
+    const canvas = document.getElementById('nes-canvas');
+    const canvasCtx = canvas.getContext('2d');
+    const imageData = canvasCtx.getImageData(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    const framebufferU8 = new Uint8ClampedArray(imageData.data.buffer);
+    const framebufferU32 = new Uint32Array(imageData.data.buffer);
+
+    const statusEl = document.getElementById('status');
+    const romSelect = document.getElementById('rom-select');
+    const loadSampleBtn = document.getElementById('load-sample-btn');
+    const romFileInput = document.getElementById('rom-file');
+    const resetBtn = document.getElementById('reset-btn');
+
+    // --- Audio output (Web Audio API) ---
+    let audioCtx = null;
+    let scriptNode = null;
+    const AUDIO_BUFFER_SIZE = 512;
+    const SAMPLE_COUNT = 4 * 1024;
+    const SAMPLE_MASK = SAMPLE_COUNT - 1;
+    const audioSamplesL = new Float32Array(SAMPLE_COUNT);
+    const audioSamplesR = new Float32Array(SAMPLE_COUNT);
+    let audioWriteCursor = 0;
+    let audioReadCursor = 0;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        scriptNode = audioCtx.createScriptProcessor(AUDIO_BUFFER_SIZE, 0, 2);
+        scriptNode.onaudioprocess = (e) => {
+          const dstL = e.outputBuffer.getChannelData(0);
+          const dstR = e.outputBuffer.getChannelData(1);
+          const len = dstL.length;
+          if (((audioWriteCursor - audioReadCursor) & SAMPLE_MASK) < len) {
+            nes.frame();
+          }
+          for (let i = 0; i < len; i++) {
+            dstL[i] = audioSamplesL[audioReadCursor];
+            dstR[i] = audioSamplesR[audioReadCursor];
+            audioReadCursor = (audioReadCursor + 1) & SAMPLE_MASK;
+          }
+        };
+        scriptNode.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    // --- Initialize JSNES ---
+    const nes = new jsnes.NES({
+      onFrame: (framebuffer24) => {
+        for (let i = 0; i < FRAMEBUFFER_SIZE; i++) {
+          framebufferU32[i] = 0xff000000 | framebuffer24[i];
+        }
+      },
+      onAudioSample: (l, r) => {
+        audioSamplesL[audioWriteCursor] = l;
+        audioSamplesR[audioWriteCursor] = r;
+        audioWriteCursor = (audioWriteCursor + 1) & SAMPLE_MASK;
+      }
+    });
+
+    let rafId = null;
+    function renderLoop() {
+      rafId = requestAnimationFrame(renderLoop);
+      imageData.data.set(framebufferU8);
+      canvasCtx.putImageData(imageData, 0, 0);
+    }
+
+    function startEmulator(romData, name) {
+      try {
+        initAudio();
+        nes.loadROM(romData);
+        if (!rafId) renderLoop();
+        statusEl.textContent = `Running: ${name}`;
+      } catch (err) {
+        statusEl.textContent = `Failed to load ROM: ${err.message}`;
+      }
+    }
+
+    // Convert ArrayBuffer to the binary string format expected by JSNES
+    function arrayBufferToBinaryString(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return binary;
+    }
+
+    // 1. Load ROM from local file picker
+    romFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        startEmulator(arrayBufferToBinaryString(reader.result), file.name);
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    // 2. Load ROM from the sample dropdown (roms/ directory)
+    loadSampleBtn.addEventListener('click', async () => {
+      const path = romSelect.value;
+      if (!path) {
+        statusEl.textContent = 'Please select a sample ROM first.';
+        return;
+      }
+      try {
+        statusEl.textContent = `Loading ${path}...`;
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(`File not found: ${path}`);
+        const buffer = await res.arrayBuffer();
+        startEmulator(arrayBufferToBinaryString(buffer), path);
+      } catch (err) {
+        statusEl.textContent = `Load error: ${err.message}. Verify the file exists in roms/ and run via a local server.`;
+      }
+    });
+
+    // Reset button
+    resetBtn.addEventListener('click', () => {
+      nes.reset();
+      statusEl.textContent = 'Game reset.';
+    });
+
+    // --- Keyboard mapping ---
+    const KEY_MAP = {
+      ArrowUp: jsnes.Controller.BUTTON_UP,
+      ArrowDown: jsnes.Controller.BUTTON_DOWN,
+      ArrowLeft: jsnes.Controller.BUTTON_LEFT,
+      ArrowRight: jsnes.Controller.BUTTON_RIGHT,
+      KeyZ: jsnes.Controller.BUTTON_A,
+      KeyX: jsnes.Controller.BUTTON_B,
+      ShiftLeft: jsnes.Controller.BUTTON_SELECT,
+      ShiftRight: jsnes.Controller.BUTTON_SELECT,
+      Enter: jsnes.Controller.BUTTON_START
+    };
+
+    window.addEventListener('keydown', (e) => {
+      const btn = KEY_MAP[e.code];
+      if (btn !== undefined) {
+        e.preventDefault();
+        nes.buttonDown(1, btn);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const btn = KEY_MAP[e.code];
+      if (btn !== undefined) {
+        e.preventDefault();
+        nes.buttonUp(1, btn);
+      }
+    });
+  </script>
+</body>
+</html>
