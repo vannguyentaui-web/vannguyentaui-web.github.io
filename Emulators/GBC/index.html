@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GBC Emulator (EmulatorJS)</title>
+  <title>GBC Emulator (Standalone)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -44,19 +44,30 @@
       overflow: hidden;
       aspect-ratio: 4 / 3;
       transition: aspect-ratio 0.2s ease;
+      position: relative;
     }
     .screen-wrap.ratio-4-3 { aspect-ratio: 4 / 3; }
     .screen-wrap.ratio-16-9 { aspect-ratio: 16 / 9; }
     .screen-wrap.ratio-stretch { aspect-ratio: 16 / 9; }
-    #game {
+    .screen-wrap iframe {
       width: 100%;
       height: 100%;
+      border: 0;
+      display: block;
     }
-    .screen-wrap.ratio-stretch #game iframe,
-    .screen-wrap.ratio-stretch #game canvas {
-      width: 100% !important;
-      height: 100% !important;
-      object-fit: fill !important;
+    .screen-wrap.ratio-stretch iframe {
+      object-fit: fill;
+    }
+    .placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #a4b0be;
+      font-size: 14px;
+      padding: 16px;
+      text-align: center;
     }
 
     .toolbar, .controls {
@@ -133,23 +144,26 @@
   </style>
 </head>
 <body>
-  <h1>🕹️ GBC Emulator (EmulatorJS)</h1>
+  <h1>🕹️ GBC Emulator</h1>
 
   <div class="container">
     <div id="screen-wrap" class="screen-wrap ratio-4-3">
-      <div id="game"></div>
+      <div id="placeholder" class="placeholder">
+        Choose a .gbc / .gb file or load a sample from roms/ to start.
+      </div>
     </div>
 
     <div class="toolbar">
       <button id="ratio-4-3" class="ghost active-mode">4:3</button>
       <button id="ratio-16-9" class="ghost">16:9 Wide</button>
       <button id="ratio-stretch" class="ghost">Stretch</button>
+      <button id="toggle-guide-btn" class="secondary">💻 Toggle PC Guide</button>
     </div>
 
-    <div id="status">Ready. Select a sample ROM or choose a .gbc / .gb file from your device.</div>
+    <div id="status">Ready.</div>
 
     <div class="rom-panel">
-      <div class="rom-panel-title">1. Sample ROMs (from roms/ folder)</div>
+      <div class="rom-panel-title">1. Sample ROMs (roms/ folder)</div>
       <div class="controls">
         <select id="rom-select">
           <option value="">-- Choose a sample GBC game --</option>
@@ -167,8 +181,9 @@
       <div class="controls">
         <label class="file-label" style="flex: 1;">
           📂 Choose .gbc / .gb File
-          <input type="file" id="rom-file" accept=".gbc,.gb,.zip" />
+          <input type="file" id="rom-file" accept=".gbc,.gb" />
         </label>
+        <button id="reload-btn" class="ghost">Reload Frame</button>
       </div>
     </div>
 
@@ -186,14 +201,21 @@
     const romSelect = document.getElementById('rom-select');
     const loadSampleBtn = document.getElementById('load-sample-btn');
     const romFileInput = document.getElementById('rom-file');
+    const reloadBtn = document.getElementById('reload-btn');
     const pcGuide = document.getElementById('pc-guide');
+    const toggleGuideBtn = document.getElementById('toggle-guide-btn');
 
-    const isMobile = ('ontouchstart' in window) ||
-                     (navigator.maxTouchPoints > 0) ||
-                     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (!isMobile) pcGuide.style.display = 'block';
+    let showGuide = !((('ontouchstart' in window) || navigator.maxTouchPoints > 0 ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)));
+    function renderGuide() {
+      pcGuide.style.display = showGuide ? 'block' : 'none';
+    }
+    toggleGuideBtn.addEventListener('click', () => {
+      showGuide = !showGuide;
+      renderGuide();
+    });
+    renderGuide();
 
-    // Aspect ratio switcher
     const ratioButtons = {
       'ratio-4-3': document.getElementById('ratio-4-3'),
       'ratio-16-9': document.getElementById('ratio-16-9'),
@@ -208,56 +230,72 @@
     ratioButtons['ratio-16-9'].addEventListener('click', () => setRatio('ratio-16-9'));
     ratioButtons['ratio-stretch'].addEventListener('click', () => setRatio('ratio-stretch'));
 
-    let loaderInjected = false;
-    function bootEmulatorJS(romUrl, romName) {
-      document.getElementById('game').innerHTML = '<div id="ejs-target"></div>';
+    // Build an isolated sandboxed iframe per ROM load so EmulatorJS never hangs on re-init
+    let currentRomUrl = null;
+    let currentRomName = '';
+    let currentBlobUrl = null;
 
-      window.EJS_player = '#ejs-target';
-      window.EJS_core = 'gbc';
-      window.EJS_gameName = romName;
-      window.EJS_gameUrl = romUrl;
-      window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/'; //
-      window.EJS_startOnLoaded = true;
-      window.EJS_defaultControls = {
-        0: {
-          0: { value: 'x' },
-          1: { value: 'z' },
-          2: { value: 'shift' },
-          3: { value: 'enter' },
-          4: { value: 'w' },
-          5: { value: 's' },
-          6: { value: 'a' },
-          7: { value: 'd' }
-        }
-      };
+    function mountEmulatorIframe(romUrl, romName) {
+      currentRomUrl = romUrl;
+      currentRomName = romName;
 
-      if (!loaderInjected) {
-        const script = document.createElement('script');
-        script.src = 'https://cdn.emulatorjs.org/stable/data/loader.js'; //
-        document.body.appendChild(script);
-        loaderInjected = true;
-      }
-      statusEl.textContent = `Running: ${romName}`;
+      const oldFrame = screenWrap.querySelector('iframe');
+      if (oldFrame) oldFrame.remove();
+      const placeholder = document.getElementById('placeholder');
+      if (placeholder) placeholder.remove();
+
+      const iframe = document.createElement('iframe');
+      iframe.allowFullscreen = true;
+      iframe.srcdoc = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <style>
+    html, body, #game { width: 100%; height: 100%; margin: 0; background: #000; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <script>
+    window.EJS_player = '#game';
+    window.EJS_core = 'gbc';
+    window.EJS_gameName = ${JSON.stringify(romName)};
+    window.EJS_gameUrl = ${JSON.stringify(romUrl)};
+    window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+    window.EJS_startOnLoaded = true;
+  <\/script>
+  <script src="https://cdn.emulatorjs.org/stable/data/loader.js"><\/script>
+</body>
+</html>`;
+      screenWrap.appendChild(iframe);
+      statusEl.textContent = `Loading: ${romName} (if CDN is blocked/slow, check DevTools Console).`;
     }
 
-    // Load from local file picker
-    let lastBlobUrl = null;
     romFileInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
-      lastBlobUrl = URL.createObjectURL(file);
-      bootEmulatorJS(lastBlobUrl, file.name);
+      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = URL.createObjectURL(file);
+      mountEmulatorIframe(currentBlobUrl, file.name);
     });
 
-    // Load from sample dropdown (roms/)
     loadSampleBtn.addEventListener('click', () => {
       const path = romSelect.value;
       if (!path) {
         statusEl.textContent = 'Please select a sample GBC game first.';
         return;
       }
-      bootEmulatorJS(path, path);
+      const absUrl = new URL(path, window.location.href).href;
+      mountEmulatorIframe(absUrl, path);
+    });
+
+    reloadBtn.addEventListener('click', () => {
+      if (!currentRomUrl) {
+        statusEl.textContent = 'No ROM loaded yet.';
+        return;
+      }
+      mountEmulatorIframe(currentRomUrl, currentRomName);
     });
   </script>
 </body>
