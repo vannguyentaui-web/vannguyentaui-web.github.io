@@ -39,17 +39,41 @@
       flex-direction: column;
       align-items: center;
       gap: 12px;
-      max-width: 560px;
+      max-width: 760px;
       width: 100%;
     }
+
+    /* Canvas framing modes */
     canvas {
       background: #000;
       width: 100%;
-      max-width: 512px;
-      aspect-ratio: 256 / 240;
+      max-width: 720px;
+      aspect-ratio: 16 / 9;
+      object-fit: contain;
       image-rendering: pixelated;
       border: 3px solid #3a3a52;
       border-radius: 6px;
+      transition: aspect-ratio 0.2s ease;
+    }
+    canvas.ratio-4-3 {
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+    }
+    canvas.ratio-16-9 {
+      aspect-ratio: 16 / 9;
+      object-fit: contain;
+    }
+    canvas.ratio-stretch {
+      aspect-ratio: 16 / 9;
+      object-fit: fill;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      width: 100%;
+      justify-content: center;
     }
     .rom-panel {
       width: 100%;
@@ -97,6 +121,15 @@
     }
     button:active, .file-label:active { opacity: 0.85; }
     button.secondary { background: #3742fa; }
+    button.ghost {
+      background: #2b2b40;
+      border: 1px solid #57606f;
+    }
+    button.ghost.active-mode {
+      background: #ffa502;
+      color: #12121a;
+      border-color: #ffc048;
+    }
     input[type="file"] { display: none; }
     #status {
       font-size: 12px;
@@ -115,14 +148,14 @@
       font-size: 13px;
       line-height: 1.7;
       color: #ced6e0;
-      display: none; /* Auto shown on PC */
+      display: none;
     }
     .key-guide strong { color: #ffa502; }
 
     /* --- Mobile Virtual Gamepad --- */
     .virtual-gamepad {
       width: 100%;
-      display: none; /* Auto shown on Mobile */
+      display: none;
       flex-direction: column;
       gap: 14px;
       padding-top: 6px;
@@ -136,8 +169,8 @@
     }
     .dpad {
       display: grid;
-      grid-template-columns: 48px 48px 48px;
-      grid-template-rows: 48px 48px 48px;
+      grid-template-columns: 52px 52px 52px;
+      grid-template-rows: 52px 52px 52px;
       gap: 4px;
     }
     .dpad-btn {
@@ -164,8 +197,8 @@
       align-items: center;
     }
     .action-btn {
-      width: 62px;
-      height: 62px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
       background: #e84118;
       border: 3px solid #ff7979;
@@ -211,7 +244,14 @@
   <h1>🎮 NES Emulator (JSNES)</h1>
 
   <div class="container">
-    <canvas id="nes-canvas" width="256" height="240"></canvas>
+    <canvas id="nes-canvas" class="ratio-16-9" width="256" height="240"></canvas>
+
+    <div class="toolbar">
+      <button id="ratio-4-3" class="ghost">4:3</button>
+      <button id="ratio-16-9" class="ghost active-mode">16:9 Wide</button>
+      <button id="ratio-stretch" class="ghost">Stretch</button>
+      <button id="toggle-mode-btn" class="secondary">🎮 Switch to Mobile Controls</button>
+    </div>
 
     <div id="status">Ready. Select a sample ROM or choose a .nes file from your device.</div>
 
@@ -241,9 +281,9 @@
       </div>
     </div>
 
-    <!-- PC Controls Guide (auto-shown on Desktop) -->
+    <!-- PC Controls Guide -->
     <div id="pc-guide" class="key-guide">
-      <strong>💻 PC Detected — Keyboard Controls (Player 1):</strong><br />
+      <strong>💻 PC Keyboard Controls (Player 1):</strong><br />
       Move: <strong>W A S D</strong> (or Arrow Keys ↑ ↓ ← →)<br />
       Button A: <strong>K</strong> or <strong>Z</strong> &nbsp;|&nbsp;
       Button B: <strong>J</strong> or <strong>X</strong><br />
@@ -251,7 +291,7 @@
       Start: <strong>Enter</strong>
     </div>
 
-    <!-- Mobile Virtual Gamepad (auto-shown on Mobile) -->
+    <!-- Mobile Virtual Gamepad -->
     <div id="mobile-pad" class="virtual-gamepad">
       <div class="pad-main">
         <div class="dpad">
@@ -299,18 +339,50 @@
     const resetBtn = document.getElementById('reset-btn');
     const pcGuide = document.getElementById('pc-guide');
     const mobilePad = document.getElementById('mobile-pad');
+    const toggleModeBtn = document.getElementById('toggle-mode-btn');
 
-    // --- Auto Detect Mobile vs PC ---
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-                     (navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+    // --- Aspect Ratio Switcher ---
+    const ratioButtons = {
+      'ratio-4-3': document.getElementById('ratio-4-3'),
+      'ratio-16-9': document.getElementById('ratio-16-9'),
+      'ratio-stretch': document.getElementById('ratio-stretch')
+    };
 
-    if (isMobile) {
-      mobilePad.style.display = 'flex';
-      pcGuide.style.display = 'none';
-    } else {
-      pcGuide.style.display = 'block';
-      mobilePad.style.display = 'none';
+    function setRatio(className) {
+      canvas.classList.remove('ratio-4-3', 'ratio-16-9', 'ratio-stretch');
+      canvas.classList.add(className);
+      Object.entries(ratioButtons).forEach(([key, btn]) => {
+        btn.classList.toggle('active-mode', key === className);
+      });
     }
+
+    ratioButtons['ratio-4-3'].addEventListener('click', () => setRatio('ratio-4-3'));
+    ratioButtons['ratio-16-9'].addEventListener('click', () => setRatio('ratio-16-9'));
+    ratioButtons['ratio-stretch'].addEventListener('click', () => setRatio('ratio-stretch'));
+
+    // --- Auto Detect Mobile vs PC + Manual Toggle ---
+    let isMobileMode = ('ontouchstart' in window) ||
+                       (navigator.maxTouchPoints > 0) ||
+                       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+    function applyControlMode() {
+      if (isMobileMode) {
+        mobilePad.style.display = 'flex';
+        pcGuide.style.display = 'none';
+        toggleModeBtn.textContent = '💻 Switch to PC Keyboard Mode';
+      } else {
+        pcGuide.style.display = 'block';
+        mobilePad.style.display = 'none';
+        toggleModeBtn.textContent = '🎮 Switch to Mobile Controls';
+      }
+    }
+
+    toggleModeBtn.addEventListener('click', () => {
+      isMobileMode = !isMobileMode;
+      applyControlMode();
+    });
+
+    applyControlMode();
 
     // --- Audio output (Web Audio API) ---
     let audioCtx = null;
@@ -399,7 +471,7 @@
       reader.readAsArrayBuffer(file);
     });
 
-    // 2. Load ROM from the sample dropdown (roms/ directory)
+    // 2. Load ROM from sample dropdown (roms/ directory)
     loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
@@ -413,7 +485,7 @@
         const buffer = await res.arrayBuffer();
         startEmulator(arrayBufferToBinaryString(buffer), path);
       } catch (err) {
-        statusEl.textContent = `Load error: ${err.message}. Make sure the file is in roms/ or use "Choose .nes File".`;
+        statusEl.textContent = `Load error: ${err.message}. Use "Choose .nes File" if running directly from local storage.`;
       }
     });
 
@@ -470,28 +542,27 @@
       START: jsnes.Controller.BUTTON_START
     };
 
-    document.querySelectorAll('[data-btn]').forEach((el) => {
-      const btnName = el.getAttribute('data-btn');
-      const nesBtn = BTN_MAP[btnName];
-
-      const press = (e) => {
-        e.preventDefault();
-        el.classList.add('active');
-        nes.buttonDown(1, nesBtn);
-      };
-      const release = (e) => {
-        e.preventDefault();
-        el.classList.remove('active');
-        nes.buttonUp(1, nesBtn);
-      };
-
-      el.addEventListener('touchstart', press, { passive: false });
-      el.addEventListener('touchend', release, { passive: false });
-      el.addEventListener('touchcancel', release, { passive: false });
-      el.addEventListener('mousedown', press);
-      el.addEventListener('mouseup', release);
-      el.addEventListener('mouseleave', release);
-    });
-  </script>
+    document.querySelectorAll('[data-btn]').
+    forEach((el) => {
+const btnName = el.getAttribute('data-btn');
+const nesBtn = BTN_MAP[btnName];
+const press = (e) => {
+e.preventDefault();
+el.classList.add('active');
+nes.buttonDown(1, nesBtn);
+};
+const release = (e) => {
+e.preventDefault();
+el.classList.remove('active');
+nes.buttonUp(1, nesBtn);
+};
+el.addEventListener('touchstart', press, { passive: false });
+el.addEventListener('touchend', release, { passive: false });
+el.addEventListener('touchcancel', release, { passive: false });
+el.addEventListener('mousedown', press);
+el.addEventListener('mouseup', release);
+el.addEventListener('mouseleave', release);
+});
+</script>
 </body>
 </html>
