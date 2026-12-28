@@ -3,9 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GBC Emulator (Standalone)</title>
+  <title>GBC Emulator (Standalone Core)</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
     body {
       background: #12121a;
       color: #f0f0f5;
@@ -35,40 +42,20 @@
       max-width: 760px;
       width: 100%;
     }
-    .screen-wrap {
+    canvas {
+      background: #000;
       width: 100%;
       max-width: 720px;
-      background: #000;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      image-rendering: pixelated;
       border: 3px solid #3a3a52;
       border-radius: 6px;
-      overflow: hidden;
-      aspect-ratio: 4 / 3;
       transition: aspect-ratio 0.2s ease;
-      position: relative;
     }
-    .screen-wrap.ratio-4-3 { aspect-ratio: 4 / 3; }
-    .screen-wrap.ratio-16-9 { aspect-ratio: 16 / 9; }
-    .screen-wrap.ratio-stretch { aspect-ratio: 16 / 9; }
-    .screen-wrap iframe {
-      width: 100%;
-      height: 100%;
-      border: 0;
-      display: block;
-    }
-    .screen-wrap.ratio-stretch iframe {
-      object-fit: fill;
-    }
-    .placeholder {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #a4b0be;
-      font-size: 14px;
-      padding: 16px;
-      text-align: center;
-    }
+    canvas.ratio-4-3 { aspect-ratio: 4 / 3; object-fit: contain; }
+    canvas.ratio-16-9 { aspect-ratio: 16 / 9; object-fit: contain; }
+    canvas.ratio-stretch { aspect-ratio: 16 / 9; object-fit: fill; }
 
     .toolbar, .controls {
       display: flex;
@@ -106,6 +93,8 @@
       border: 1px solid #4a4a6a;
       flex: 1;
       min-width: 180px;
+      -webkit-user-select: auto;
+      user-select: auto;
     }
     button, .file-label {
       background: #a55eea;
@@ -130,6 +119,7 @@
       min-height: 16px;
       word-break: break-word;
     }
+
     .key-guide {
       width: 100%;
       background: #151521;
@@ -141,26 +131,84 @@
       display: none;
     }
     .key-guide strong { color: #ffa502; }
+
+    .virtual-gamepad {
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      padding-top: 6px;
+    }
+    .pad-main {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 0 6px;
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: 52px 52px 52px;
+      grid-template-rows: 52px 52px 52px;
+      gap: 4px;
+    }
+    .dpad-btn {
+      background: #2f3542;
+      color: #fff;
+      border: 2px solid #57606f;
+      border-radius: 8px;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .dpad-btn.active { background: #a55eea; transform: scale(0.95); }
+    .dpad-empty { visibility: hidden; }
+    .ab-buttons { display: flex; gap: 14px; align-items: center; }
+    .action-btn {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: #8854d0;
+      border: 3px solid #a55eea;
+      color: #fff;
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .action-btn.active { background: #a55eea; transform: translateY(2px); }
+    .meta-buttons { display: flex; justify-content: center; gap: 18px; }
+    .meta-btn {
+      padding: 8px 20px;
+      border-radius: 20px;
+      background: #3a3a52;
+      border: 2px solid #5c5c7a;
+      color: #f1f2f6;
+      font-size: 12px;
+      font-weight: 700;
+      touch-action: none;
+    }
+    .meta-btn.active { background: #ffa502; color: #12121a; }
   </style>
 </head>
 <body>
-  <h1>🕹️ GBC Emulator</h1>
+  <h1>🕹️ GBC Emulator (Standalone Core)</h1>
 
   <div class="container">
-    <div id="screen-wrap" class="screen-wrap ratio-4-3">
-      <div id="placeholder" class="placeholder">
-        Choose a .gbc / .gb file or load a sample from roms/ to start.
-      </div>
-    </div>
+    <canvas id="gbc-canvas" class="ratio-4-3" width="160" height="144"></canvas>
 
     <div class="toolbar">
       <button id="ratio-4-3" class="ghost active-mode">4:3</button>
       <button id="ratio-16-9" class="ghost">16:9 Wide</button>
       <button id="ratio-stretch" class="ghost">Stretch</button>
-      <button id="toggle-guide-btn" class="secondary">💻 Toggle PC Guide</button>
+      <button id="toggle-mode-btn" class="secondary">🎮 Switch to Mobile Controls</button>
     </div>
 
-    <div id="status">Ready.</div>
+    <div id="status">Ready. Attach a self-hosted GBC core in GBCAdapter to play ROMs.</div>
 
     <div class="rom-panel">
       <div class="rom-panel-title">1. Sample ROMs (roms/ folder)</div>
@@ -183,7 +231,7 @@
           📂 Choose .gbc / .gb File
           <input type="file" id="rom-file" accept=".gbc,.gb" />
         </label>
-        <button id="reload-btn" class="ghost">Reload Frame</button>
+        <button id="reset-btn" class="secondary">Reset</button>
       </div>
     </div>
 
@@ -193,109 +241,162 @@
       A: <strong>Z</strong> &nbsp;|&nbsp; B: <strong>X</strong> &nbsp;|&nbsp;
       Select: <strong>Shift</strong> &nbsp;|&nbsp; Start: <strong>Enter</strong>
     </div>
+
+    <div id="mobile-pad" class="virtual-gamepad">
+      <div class="pad-main">
+        <div class="dpad">
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="UP">▲</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="LEFT">◀</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="RIGHT">▶</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="DOWN">▼</div>
+          <div class="dpad-empty"></div>
+        </div>
+        <div class="ab-buttons">
+          <div class="action-btn" data-btn="B">B</div>
+          <div class="action-btn" data-btn="A">A</div>
+        </div>
+      </div>
+      <div class="meta-buttons">
+        <div class="meta-btn" data-btn="SELECT">SELECT</div>
+        <div class="meta-btn" data-btn="START">START</div>
+      </div>
+    </div>
   </div>
 
   <script>
-    const screenWrap = document.getElementById('screen-wrap');
+    const canvas = document.getElementById('gbc-canvas');
     const statusEl = document.getElementById('status');
     const romSelect = document.getElementById('rom-select');
     const loadSampleBtn = document.getElementById('load-sample-btn');
     const romFileInput = document.getElementById('rom-file');
-    const reloadBtn = document.getElementById('reload-btn');
+    const resetBtn = document.getElementById('reset-btn');
     const pcGuide = document.getElementById('pc-guide');
-    const toggleGuideBtn = document.getElementById('toggle-guide-btn');
+    const mobilePad = document.getElementById('mobile-pad');
+    const toggleModeBtn = document.getElementById('toggle-mode-btn');
 
-    let showGuide = !((('ontouchstart' in window) || navigator.maxTouchPoints > 0 ||
-      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)));
-    function renderGuide() {
-      pcGuide.style.display = showGuide ? 'block' : 'none';
-    }
-    toggleGuideBtn.addEventListener('click', () => {
-      showGuide = !showGuide;
-      renderGuide();
-    });
-    renderGuide();
-
+    // --- Aspect Ratio Switcher ---
     const ratioButtons = {
       'ratio-4-3': document.getElementById('ratio-4-3'),
       'ratio-16-9': document.getElementById('ratio-16-9'),
       'ratio-stretch': document.getElementById('ratio-stretch')
     };
     function setRatio(cls) {
-      screenWrap.classList.remove('ratio-4-3', 'ratio-16-9', 'ratio-stretch');
-      screenWrap.classList.add(cls);
+      canvas.classList.remove('ratio-4-3', 'ratio-16-9', 'ratio-stretch');
+      canvas.classList.add(cls);
       Object.entries(ratioButtons).forEach(([k, btn]) => btn.classList.toggle('active-mode', k === cls));
     }
     ratioButtons['ratio-4-3'].addEventListener('click', () => setRatio('ratio-4-3'));
     ratioButtons['ratio-16-9'].addEventListener('click', () => setRatio('ratio-16-9'));
     ratioButtons['ratio-stretch'].addEventListener('click', () => setRatio('ratio-stretch'));
 
-    // Build an isolated sandboxed iframe per ROM load so EmulatorJS never hangs on re-init
-    let currentRomUrl = null;
-    let currentRomName = '';
-    let currentBlobUrl = null;
-
-    function mountEmulatorIframe(romUrl, romName) {
-      currentRomUrl = romUrl;
-      currentRomName = romName;
-
-      const oldFrame = screenWrap.querySelector('iframe');
-      if (oldFrame) oldFrame.remove();
-      const placeholder = document.getElementById('placeholder');
-      if (placeholder) placeholder.remove();
-
-      const iframe = document.createElement('iframe');
-      iframe.allowFullscreen = true;
-      iframe.srcdoc = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <style>
-    html, body, #game { width: 100%; height: 100%; margin: 0; background: #000; overflow: hidden; }
-  </style>
-</head>
-<body>
-  <div id="game"></div>
-  <script>
-    window.EJS_player = '#game';
-    window.EJS_core = 'gbc';
-    window.EJS_gameName = ${JSON.stringify(romName)};
-    window.EJS_gameUrl = ${JSON.stringify(romUrl)};
-    window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
-    window.EJS_startOnLoaded = true;
-  <\/script>
-  <script src="https://cdn.emulatorjs.org/stable/data/loader.js"><\/script>
-</body>
-</html>`;
-      screenWrap.appendChild(iframe);
-      statusEl.textContent = `Loading: ${romName} (if CDN is blocked/slow, check DevTools Console).`;
+    // --- Auto Detect Mobile vs PC + Manual Toggle ---
+    let isMobileMode = ('ontouchstart' in window) ||
+                       (navigator.maxTouchPoints > 0) ||
+                       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    function applyControlMode() {
+      mobilePad.style.display = isMobileMode ? 'flex' : 'none';
+      pcGuide.style.display = isMobileMode ? 'none' : 'block';
+      toggleModeBtn.textContent = isMobileMode
+        ? '💻 Switch to PC Keyboard Mode'
+        : '🎮 Switch to Mobile Controls';
     }
+    toggleModeBtn.addEventListener('click', () => {
+      isMobileMode = !isMobileMode;
+      applyControlMode();
+    });
+    applyControlMode();
 
-    romFileInput.addEventListener('change', (e) => {
+    // --- Self-Hosted Core Adapter ---
+    // Connect your own WasmBoy / BinjGB / custom GBC core here so the UI never depends on unverified CDNs.
+    const GBCAdapter = {
+      core: null,
+      async loadROM(arrayBuffer, name) {
+        if (!this.core || typeof this.core.loadROM !== 'function') {
+          throw new Error('No GBC core attached. Put your WasmBoy/BinjGB build in ./lib/ and wire GBCAdapter.core.');
+        }
+        await this.core.loadROM(new Uint8Array(arrayBuffer), canvas);
+        statusEl.textContent = `Running: ${name}`;
+      },
+      reset() {
+        if (this.core && typeof this.core.reset === 'function') {
+          this.core.reset();
+          statusEl.textContent = 'Game reset.';
+        }
+      },
+      setButton(btn, pressed) {
+        if (this.core && typeof this.core.setButton === 'function') {
+          this.core.setButton(btn, pressed);
+        }
+      }
+    };
+
+    // 1. Load ROM from device
+    romFileInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-      currentBlobUrl = URL.createObjectURL(file);
-      mountEmulatorIframe(currentBlobUrl, file.name);
+      try {
+        statusEl.textContent = `Loading ${file.name}...`;
+        const buf = await file.arrayBuffer();
+        await GBCAdapter.loadROM(buf, file.name);
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
     });
 
-    loadSampleBtn.addEventListener('click', () => {
+    // 2. Load ROM from roms/ folder
+    loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
         statusEl.textContent = 'Please select a sample GBC game first.';
         return;
       }
-      const absUrl = new URL(path, window.location.href).href;
-      mountEmulatorIframe(absUrl, path);
+      try {
+        statusEl.textContent = `Fetching ${path}...`;
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(`File not found: ${path}`);
+        const buf = await res.arrayBuffer();
+        await GBCAdapter.loadROM(buf, path);
+      } catch (err) {
+        statusEl.textContent = `Load error: ${err.message}`;
+      }
     });
 
-    reloadBtn.addEventListener('click', () => {
-      if (!currentRomUrl) {
-        statusEl.textContent = 'No ROM loaded yet.';
-        return;
-      }
-      mountEmulatorIframe(currentRomUrl, currentRomName);
+    resetBtn.addEventListener('click', () => GBCAdapter.reset());
+
+    // --- Keyboard Mapping (PC: WASD + Arrows) ---
+    const KEY_MAP = {
+      KeyW: 'UP', ArrowUp: 'UP',
+      KeyS: 'DOWN', ArrowDown: 'DOWN',
+      KeyA: 'LEFT', ArrowLeft: 'LEFT',
+      KeyD: 'RIGHT', ArrowRight: 'RIGHT',
+      KeyZ: 'A', KeyX: 'B',
+      ShiftLeft: 'SELECT', ShiftRight: 'SELECT',
+      Enter: 'START'
+    };
+    window.addEventListener('keydown', (e) => {
+      const btn = KEY_MAP[e.code];
+      if (btn) { e.preventDefault(); GBCAdapter.setButton(btn, true); }
+    });
+    window.addEventListener('keyup', (e) => {
+      const btn = KEY_MAP[e.code];
+      if (btn) { e.preventDefault(); GBCAdapter.setButton(btn, false); }
+    });
+
+    // --- Virtual Gamepad Mapping (Mobile) ---
+    document.querySelectorAll('[data-btn]').forEach((el) => {
+      const btn = el.getAttribute('data-btn');
+      const press = (e) => { e.preventDefault(); el.classList.add('active'); GBCAdapter.setButton(btn, true); };
+      const release = (e) => { e.preventDefault(); el.classList.remove('active'); GBCAdapter.setButton(btn, false); };
+      el.addEventListener('touchstart', press, { passive: false });
+      el.addEventListener('touchend', release, { passive: false });
+      el.addEventListener('touchcancel', release, { passive: false });
+      el.addEventListener('mousedown', press);
+      el.addEventListener('mouseup', release);
+      el.addEventListener('mouseleave', release);
     });
   </script>
 </body>
