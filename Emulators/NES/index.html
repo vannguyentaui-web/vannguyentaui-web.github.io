@@ -2,10 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>NES Emulator (JSNES)</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
     body {
       background: #12121a;
       color: #f0f0f5;
@@ -14,42 +21,62 @@
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
-      padding: 20px;
+      padding: 12px;
+      touch-action: manipulation;
     }
-    h1 { margin-bottom: 12px; color: #ff4757; letter-spacing: 1px; }
+    h1 {
+      margin-bottom: 10px;
+      color: #ff4757;
+      font-size: 20px;
+      letter-spacing: 0.5px;
+    }
     .container {
       background: #1e1e2e;
-      padding: 20px;
+      padding: 14px;
       border-radius: 12px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 16px;
-      max-width: 600px;
+      gap: 12px;
+      max-width: 560px;
       width: 100%;
     }
     canvas {
       background: #000;
-      width: 512px;
-      height: 480px;
-      max-width: 100%;
+      width: 100%;
+      max-width: 512px;
+      aspect-ratio: 256 / 240;
       image-rendering: pixelated;
-      border: 4px solid #3a3a52;
+      border: 3px solid #3a3a52;
       border-radius: 6px;
+    }
+    .rom-panel {
+      width: 100%;
+      background: #151521;
+      padding: 10px;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rom-panel-title {
+      font-size: 12px;
+      color: #ffa502;
+      font-weight: 700;
+      text-transform: uppercase;
     }
     .controls {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
-      justify-content: center;
     }
     select, button, .file-label {
-      padding: 10px 14px;
+      padding: 10px 12px;
       border-radius: 6px;
       border: none;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
     }
@@ -58,32 +85,126 @@
       color: #fff;
       border: 1px solid #4a4a6a;
       flex: 1;
-      min-width: 200px;
+      min-width: 180px;
+      -webkit-user-select: auto;
+      user-select: auto;
     }
     button, .file-label {
       background: #ff4757;
       color: #fff;
-      transition: background 0.2s;
+      text-align: center;
+      transition: background 0.15s;
     }
-    button:hover, .file-label:hover { background: #e84118; }
+    button:active, .file-label:active { opacity: 0.85; }
     button.secondary { background: #3742fa; }
-    button.secondary:hover { background: #2f3542; }
     input[type="file"] { display: none; }
     #status {
-      font-size: 13px;
+      font-size: 12px;
       color: #a4b0be;
-      min-height: 18px;
+      text-align: center;
+      min-height: 16px;
+      word-break: break-word;
     }
+
+    /* --- PC Keyboard Guide --- */
     .key-guide {
       width: 100%;
       background: #151521;
       padding: 12px;
       border-radius: 8px;
       font-size: 13px;
-      line-height: 1.6;
+      line-height: 1.7;
       color: #ced6e0;
+      display: none; /* Auto shown on PC */
     }
     .key-guide strong { color: #ffa502; }
+
+    /* --- Mobile Virtual Gamepad --- */
+    .virtual-gamepad {
+      width: 100%;
+      display: none; /* Auto shown on Mobile */
+      flex-direction: column;
+      gap: 14px;
+      padding-top: 6px;
+    }
+    .pad-main {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 0 6px;
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: 48px 48px 48px;
+      grid-template-rows: 48px 48px 48px;
+      gap: 4px;
+    }
+    .dpad-btn {
+      background: #2f3542;
+      color: #fff;
+      border: 2px solid #57606f;
+      border-radius: 8px;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .dpad-btn.active {
+      background: #ff4757;
+      border-color: #ff6b81;
+      transform: scale(0.95);
+    }
+    .dpad-empty { visibility: hidden; }
+
+    .ab-buttons {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .action-btn {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      background: #e84118;
+      border: 3px solid #ff7979;
+      color: #fff;
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      box-shadow: 0 4px 0 #9c1f09;
+    }
+    .action-btn.active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #9c1f09;
+      background: #ff5e57;
+    }
+
+    .meta-buttons {
+      display: flex;
+      justify-content: center;
+      gap: 18px;
+    }
+    .meta-btn {
+      padding: 8px 20px;
+      border-radius: 20px;
+      background: #3a3a52;
+      border: 2px solid #5c5c7a;
+      color: #f1f2f6;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      touch-action: none;
+    }
+    .meta-btn.active {
+      background: #ffa502;
+      color: #12121a;
+      border-color: #ffc048;
+    }
   </style>
 </head>
 <body>
@@ -92,37 +213,69 @@
   <div class="container">
     <canvas id="nes-canvas" width="256" height="240"></canvas>
 
-    <div class="controls">
-      <!-- Sample ROM list: place your .nes files inside roms/ with matching names -->
-      <select id="rom-select">
-        <option value="">-- Select a sample ROM (roms/) --</option>
-        <option value="roms/super_mario_bros.nes">Super Mario Bros (roms/super_mario_bros.nes)</option>
-        <option value="roms/contra.nes">Contra (roms/contra.nes)</option>
-        <option value="roms/battle_city.nes">Battle City (roms/battle_city.nes)</option>
-        <option value="roms/mega_man_2.nes">Mega Man 2 (roms/mega_man_2.nes)</option>
-        <option value="roms/adventure_island.nes">Adventure Island (roms/adventure_island.nes)</option>
-        <option value="roms/tetris.nes">Tetris (roms/tetris.nes)</option>
-      </select>
-      <button id="load-sample-btn" class="secondary">Load Sample</button>
+    <div id="status">Ready. Select a sample ROM or choose a .nes file from your device.</div>
+
+    <!-- Sample ROM & File Picker Panel -->
+    <div class="rom-panel">
+      <div class="rom-panel-title">1. Sample ROMs (from roms/ folder)</div>
+      <div class="controls">
+        <select id="rom-select">
+          <option value="">-- Choose a sample game --</option>
+          <option value="roms/super_mario_bros.nes">Super Mario Bros (super_mario_bros.nes)</option>
+          <option value="roms/contra.nes">Contra (contra.nes)</option>
+          <option value="roms/battle_city.nes">Battle City (battle_city.nes)</option>
+          <option value="roms/mega_man_2.nes">Mega Man 2 (mega_man_2.nes)</option>
+          <option value="roms/adventure_island.nes">Adventure Island (adventure_island.nes)</option>
+          <option value="roms/tetris.nes">Tetris (tetris.nes)</option>
+        </select>
+        <button id="load-sample-btn" class="secondary">Load Sample</button>
+      </div>
+
+      <div class="rom-panel-title" style="margin-top: 4px;">2. Load from your device</div>
+      <div class="controls">
+        <label class="file-label" style="flex: 1;">
+          📂 Choose .nes File
+          <input type="file" id="rom-file" accept=".nes" />
+        </label>
+        <button id="reset-btn" class="secondary">Reset</button>
+      </div>
     </div>
 
-    <div class="controls">
-      <label class="file-label">
-        📂 Choose .nes File
-        <input type="file" id="rom-file" accept=".nes" />
-      </label>
-      <button id="reset-btn" class="secondary">Reset</button>
-    </div>
-
-    <div id="status">Ready. Select a .nes ROM to start.</div>
-
-    <div class="key-guide">
-      <strong>Controls (Player 1):</strong><br />
-      Move: <strong>Arrow Keys (↑ ↓ ← →)</strong> &nbsp;|&nbsp;
-      A: <strong>Z</strong> &nbsp;|&nbsp;
-      B: <strong>X</strong><br />
+    <!-- PC Controls Guide (auto-shown on Desktop) -->
+    <div id="pc-guide" class="key-guide">
+      <strong>💻 PC Detected — Keyboard Controls (Player 1):</strong><br />
+      Move: <strong>W A S D</strong> (or Arrow Keys ↑ ↓ ← →)<br />
+      Button A: <strong>K</strong> or <strong>Z</strong> &nbsp;|&nbsp;
+      Button B: <strong>J</strong> or <strong>X</strong><br />
       Select: <strong>Shift</strong> &nbsp;|&nbsp;
       Start: <strong>Enter</strong>
+    </div>
+
+    <!-- Mobile Virtual Gamepad (auto-shown on Mobile) -->
+    <div id="mobile-pad" class="virtual-gamepad">
+      <div class="pad-main">
+        <div class="dpad">
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="UP">▲</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="LEFT">◀</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="RIGHT">▶</div>
+          <div class="dpad-empty"></div>
+          <div class="dpad-btn" data-btn="DOWN">▼</div>
+          <div class="dpad-empty"></div>
+        </div>
+
+        <div class="ab-buttons">
+          <div class="action-btn" data-btn="B">B</div>
+          <div class="action-btn" data-btn="A">A</div>
+        </div>
+      </div>
+
+      <div class="meta-buttons">
+        <div class="meta-btn" data-btn="SELECT">SELECT</div>
+        <div class="meta-btn" data-btn="START">START</div>
+      </div>
     </div>
   </div>
 
@@ -144,6 +297,20 @@
     const loadSampleBtn = document.getElementById('load-sample-btn');
     const romFileInput = document.getElementById('rom-file');
     const resetBtn = document.getElementById('reset-btn');
+    const pcGuide = document.getElementById('pc-guide');
+    const mobilePad = document.getElementById('mobile-pad');
+
+    // --- Auto Detect Mobile vs PC ---
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+                     (navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+
+    if (isMobile) {
+      mobilePad.style.display = 'flex';
+      pcGuide.style.display = 'none';
+    } else {
+      pcGuide.style.display = 'block';
+      mobilePad.style.display = 'none';
+    }
 
     // --- Audio output (Web Audio API) ---
     let audioCtx = null;
@@ -212,7 +379,6 @@
       }
     }
 
-    // Convert ArrayBuffer to the binary string format expected by JSNES
     function arrayBufferToBinaryString(buffer) {
       const bytes = new Uint8Array(buffer);
       let binary = '';
@@ -237,7 +403,7 @@
     loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
-        statusEl.textContent = 'Please select a sample ROM first.';
+        statusEl.textContent = 'Please select a sample game from the dropdown first.';
         return;
       }
       try {
@@ -247,7 +413,7 @@
         const buffer = await res.arrayBuffer();
         startEmulator(arrayBufferToBinaryString(buffer), path);
       } catch (err) {
-        statusEl.textContent = `Load error: ${err.message}. Verify the file exists in roms/ and run via a local server.`;
+        statusEl.textContent = `Load error: ${err.message}. Make sure the file is in roms/ or use "Choose .nes File".`;
       }
     });
 
@@ -257,14 +423,20 @@
       statusEl.textContent = 'Game reset.';
     });
 
-    // --- Keyboard mapping ---
+    // --- Keyboard Mapping (PC: WASD + Arrows) ---
     const KEY_MAP = {
+      KeyW: jsnes.Controller.BUTTON_UP,
+      KeyS: jsnes.Controller.BUTTON_DOWN,
+      KeyA: jsnes.Controller.BUTTON_LEFT,
+      KeyD: jsnes.Controller.BUTTON_RIGHT,
       ArrowUp: jsnes.Controller.BUTTON_UP,
       ArrowDown: jsnes.Controller.BUTTON_DOWN,
       ArrowLeft: jsnes.Controller.BUTTON_LEFT,
       ArrowRight: jsnes.Controller.BUTTON_RIGHT,
       KeyZ: jsnes.Controller.BUTTON_A,
+      KeyK: jsnes.Controller.BUTTON_A,
       KeyX: jsnes.Controller.BUTTON_B,
+      KeyJ: jsnes.Controller.BUTTON_B,
       ShiftLeft: jsnes.Controller.BUTTON_SELECT,
       ShiftRight: jsnes.Controller.BUTTON_SELECT,
       Enter: jsnes.Controller.BUTTON_START
@@ -284,6 +456,41 @@
         e.preventDefault();
         nes.buttonUp(1, btn);
       }
+    });
+
+    // --- Virtual Gamepad Mapping (Mobile Touch) ---
+    const BTN_MAP = {
+      UP: jsnes.Controller.BUTTON_UP,
+      DOWN: jsnes.Controller.BUTTON_DOWN,
+      LEFT: jsnes.Controller.BUTTON_LEFT,
+      RIGHT: jsnes.Controller.BUTTON_RIGHT,
+      A: jsnes.Controller.BUTTON_A,
+      B: jsnes.Controller.BUTTON_B,
+      SELECT: jsnes.Controller.BUTTON_SELECT,
+      START: jsnes.Controller.BUTTON_START
+    };
+
+    document.querySelectorAll('[data-btn]').forEach((el) => {
+      const btnName = el.getAttribute('data-btn');
+      const nesBtn = BTN_MAP[btnName];
+
+      const press = (e) => {
+        e.preventDefault();
+        el.classList.add('active');
+        nes.buttonDown(1, nesBtn);
+      };
+      const release = (e) => {
+        e.preventDefault();
+        el.classList.remove('active');
+        nes.buttonUp(1, nesBtn);
+      };
+
+      el.addEventListener('touchstart', press, { passive: false });
+      el.addEventListener('touchend', release, { passive: false });
+      el.addEventListener('touchcancel', release, { passive: false });
+      el.addEventListener('mousedown', press);
+      el.addEventListener('mouseup', release);
+      el.addEventListener('mouseleave', release);
     });
   </script>
 </body>
