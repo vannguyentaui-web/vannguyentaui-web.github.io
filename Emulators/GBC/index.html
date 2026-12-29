@@ -42,6 +42,35 @@
       max-width: 760px;
       width: 100%;
     }
+    /* Nút Ẩn/Hiện UI nổi cố định góc trên phải */
+    #toggle-ui-btn {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 9999;
+      background: rgba(165, 94, 234, 0.9);
+      color: #fff;
+      border: 1px solid #d1a3ff;
+      padding: 8px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+    /* Chế độ ẩn toàn bộ UI, chỉ chừa màn hình + nút bấm */
+    body.ui-hidden {
+      padding: 4px;
+      justify-content: center;
+    }
+    body.ui-hidden .hide-on-ui-off {
+      display: none !important;
+    }
+    body.ui-hidden .container {
+      background: transparent;
+      box-shadow: none;
+      padding: 4px;
+      gap: 10px;
+    }
     .screen-wrap {
       width: 100%;
       max-width: 720px;
@@ -230,23 +259,25 @@
   </style>
 </head>
 <body>
-  <h1>🕹️ GBC Emulator (Nostalgist.js)</h1>
+  <button id="toggle-ui-btn">👁️ Ẩn UI</button>
+
+  <h1 class="hide-on-ui-off">🕹️ GBC Emulator (Nostalgist.js)</h1>
 
   <div class="container">
     <div id="screen-wrap" class="screen-wrap ratio-4-3">
       <canvas id="gbc-canvas" width="160" height="144"></canvas>
     </div>
 
-    <div class="toolbar">
+    <div class="toolbar hide-on-ui-off">
       <button id="ratio-4-3" class="ghost active-mode">4:3</button>
       <button id="ratio-16-9" class="ghost">16:9 Wide</button>
       <button id="ratio-stretch" class="ghost">Stretch</button>
       <button id="toggle-mode-btn" class="secondary">🎮 Switch to Mobile Controls</button>
     </div>
 
-    <div id="status">Ready. Select a sample ROM or choose a .gbc / .gb file.</div>
+    <div id="status" class="hide-on-ui-off">Ready. Select a sample ROM or choose a .gbc / .gb file.</div>
 
-    <div class="state-panel">
+    <div class="state-panel hide-on-ui-off">
       <div class="rom-panel-title">
         <span>Save States (IndexedDB)</span>
         <span id="state-meta" class="state-meta">No ROM loaded</span>
@@ -262,7 +293,7 @@
       </div>
     </div>
 
-    <div class="rom-panel">
+    <div class="rom-panel hide-on-ui-off">
       <div class="rom-panel-title">1. Sample ROMs (roms/ folder)</div>
       <div class="controls">
         <select id="rom-select">
@@ -287,7 +318,7 @@
       </div>
     </div>
 
-    <div id="pc-guide" class="key-guide">
+    <div id="pc-guide" class="key-guide hide-on-ui-off">
       <strong>💻 PC Keyboard Controls:</strong><br />
       Move: <strong>W A S D</strong> (or Arrow Keys ↑ ↓ ← →)<br />
       A: <strong>Z</strong> &nbsp;|&nbsp; B: <strong>X</strong> &nbsp;|&nbsp;
@@ -332,12 +363,19 @@
     const pcGuide = document.getElementById('pc-guide');
     const mobilePad = document.getElementById('mobile-pad');
     const toggleModeBtn = document.getElementById('toggle-mode-btn');
+    const toggleUiBtn = document.getElementById('toggle-ui-btn');
 
     const quickSaveBtn = document.getElementById('quick-save-btn');
     const quickLoadBtn = document.getElementById('quick-load-btn');
     const exportStateBtn = document.getElementById('export-state-btn');
     const importStateLabel = document.getElementById('import-state-label');
     const importStateInput = document.getElementById('import-state-file');
+
+    // --- Ẩn / Hiện UI ---
+    toggleUiBtn.addEventListener('click', () => {
+      const hidden = document.body.classList.toggle('ui-hidden');
+      toggleUiBtn.textContent = hidden ? '👁️ Hiện UI' : '👁️ Ẩn UI';
+    });
 
     function setStatus(msg) {
       statusEl.textContent = msg;
@@ -454,6 +492,7 @@
     async function refreshStateUI() {
       const isRunning = Boolean(emulator && currentRomKey);
       quickSaveBtn.disabled = !isRunning;
+      exportStateBtn.disabled = !isRunning; // Cho phép Export bất cứ lúc nào khi đang chơi
       importStateInput.disabled = !isRunning;
       importStateLabel.classList.toggle('disabled', !isRunning);
 
@@ -468,11 +507,9 @@
         const record = await getStateFromIDB(currentRomKey);
         if (record) {
           quickLoadBtn.disabled = !isRunning;
-          exportStateBtn.disabled = !isRunning;
           stateMetaEl.textContent = `Saved ${formatTime(record.updatedAt)} (${formatBytes(record.size)})`;
         } else {
           quickLoadBtn.disabled = true;
-          exportStateBtn.disabled = true;
           stateMetaEl.textContent = 'No saved state yet';
         }
       } catch {
@@ -568,41 +605,6 @@
         if (emulator && typeof emulator.saveState === 'function') {
           blob = await extractStateBlob(emulator);
           await saveStateToIDB(currentRomKey, currentRomLabel, blob);
-          await refreshStateUI();
-        } else {
-          const record = await getStateFromIDB(currentRomKey);
-          if (!record) {
-            setStatus('⚠️ Nothing to export.');
-            return;
-          }
-          blob = new Blob([record.data], { type: 'application/octet-stream' });
-        }
-
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${currentRomKey}.state`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setStatus(`⬇️ Exported ${currentRomKey}.state (${formatBytes(blob.size)})`);
-      } catch (err) {
-        setStatus(`❌ Export failed: ${err.message || err}`);
-      }
-    });
-
-    // Import .state
-    importStateInput.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file || !emulator || !currentRomKey) return;
-
-      try {
-        setStatus(`⬆️ Importing ${file.name}...`);
-        const blob = new Blob([await file.arrayBuffer()], { type: 'application/octet-stream' });
-        await applyStateBlob(emulator, blob);
-        const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
         await refreshStateUI();
         setStatus(`⬆️ Imported ${file.name} & synced to IndexedDB (${formatBytes(record.size)})`);
       } catch (err) {
