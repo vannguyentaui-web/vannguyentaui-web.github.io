@@ -69,14 +69,14 @@
       object-fit: fill;
     }
 
-    .toolbar, .controls {
+    .toolbar, .controls, .state-bar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       width: 100%;
       justify-content: center;
     }
-    .rom-panel {
+    .rom-panel, .state-panel {
       width: 100%;
       background: #151521;
       padding: 10px;
@@ -90,6 +90,17 @@
       color: #ffa502;
       font-weight: 700;
       text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .state-meta {
+      font-size: 11px;
+      color: #a4b0be;
+      text-transform: none;
+      font-weight: 500;
     }
     select, button, .file-label {
       padding: 10px 12px;
@@ -113,7 +124,14 @@
       color: #fff;
       text-align: center;
     }
+    button:disabled, .file-label.disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
     button.secondary { background: #3742fa; }
+    button.save-btn { background: #2ed573; color: #0f172a; }
+    button.load-btn { background: #ffa502; color: #0f172a; }
     button.ghost {
       background: #2b2b40;
       border: 1px solid #57606f;
@@ -128,8 +146,13 @@
       font-size: 12px;
       color: #a4b0be;
       text-align: center;
-      min-height: 16px;
+      min-height: 18px;
       word-break: break-word;
+      width: 100%;
+      padding: 6px 10px;
+      background: #151521;
+      border-radius: 6px;
+      border-left: 3px solid #a55eea;
     }
     .key-guide {
       width: 100%;
@@ -223,6 +246,22 @@
 
     <div id="status">Ready. Select a sample ROM or choose a .gbc / .gb file.</div>
 
+    <div class="state-panel">
+      <div class="rom-panel-title">
+        <span>Save States (IndexedDB)</span>
+        <span id="state-meta" class="state-meta">No ROM loaded</span>
+      </div>
+      <div class="state-bar">
+        <button id="quick-save-btn" class="save-btn" disabled>💾 Quick Save</button>
+        <button id="quick-load-btn" class="load-btn" disabled>📂 Quick Load</button>
+        <button id="export-state-btn" class="secondary" disabled>⬇️ Export .state</button>
+        <label id="import-state-label" class="file-label disabled">
+          ⬆️ Import .state
+          <input type="file" id="import-state-file" accept=".state,.sav,application/octet-stream" />
+        </label>
+      </div>
+    </div>
+
     <div class="rom-panel">
       <div class="rom-panel-title">1. Sample ROMs (roms/ folder)</div>
       <div class="controls">
@@ -281,10 +320,11 @@
   </div>
 
   <script type="module">
-    import { Nostalgist } from 'https://cdn.jsdelivr.net/npm/nostalgist@0.23.0/+esm'; //
+    import { Nostalgist } from 'https://cdn.jsdelivr.net/npm/nostalgist@0.23.0/+esm';
 
     const screenWrap = document.getElementById('screen-wrap');
     const statusEl = document.getElementById('status');
+    const stateMetaEl = document.getElementById('state-meta');
     const romSelect = document.getElementById('rom-select');
     const loadSampleBtn = document.getElementById('load-sample-btn');
     const romFileInput = document.getElementById('rom-file');
@@ -292,6 +332,16 @@
     const pcGuide = document.getElementById('pc-guide');
     const mobilePad = document.getElementById('mobile-pad');
     const toggleModeBtn = document.getElementById('toggle-mode-btn');
+
+    const quickSaveBtn = document.getElementById('quick-save-btn');
+    const quickLoadBtn = document.getElementById('quick-load-btn');
+    const exportStateBtn = document.getElementById('export-state-btn');
+    const importStateLabel = document.getElementById('import-state-label');
+    const importStateInput = document.getElementById('import-state-file');
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
 
     // --- Aspect Ratio Switcher ---
     const ratioButtons = {
@@ -325,8 +375,129 @@
     });
     applyControlMode();
 
-    // --- Nostalgist Launch & Cleanup ---
+    // --- IndexedDB Save State Storage ---
+    const DB_NAME = 'gbc_nostalgist_states_v1';
+    const STORE_NAME = 'states';
+
+    function openStateDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME, { keyPath: 'romKey' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function normalizeRomKey(label) {
+      const base = String(label || 'unknown_rom')
+        .split('/')
+        .pop()
+        .replace(/\.(gbc|gb)$/i, '')
+        .trim()
+        .toLowerCase();
+      return base.replace(/[^a-z0-9_-]+/g, '_') || 'unknown_rom';
+    }
+
+    async function saveStateToIDB(romKey, romLabel, blob) {
+      const db = await openStateDB();
+      const buffer = await blob.arrayBuffer();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const record = {
+          romKey,
+          romLabel,
+          data: buffer,
+          size: buffer.byteLength,
+          updatedAt: Date.now()
+        };
+        tx.objectStore(STORE_NAME).put(record);
+        tx.oncomplete = () => resolve(record);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function getStateFromIDB(romKey) {
+      const db = await openStateDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(romKey);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function formatTime(ts) {
+      return new Date(ts).toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit'
+      });
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      if (bytes < 1024) return `${bytes} B`;
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    // --- Nostalgist Launch & Save State Bridge ---
     let emulator = null;
+    let currentRomKey = null;
+    let currentRomLabel = '';
+
+    async function refreshStateUI() {
+      const isRunning = Boolean(emulator && currentRomKey);
+      quickSaveBtn.disabled = !isRunning;
+      importStateInput.disabled = !isRunning;
+      importStateLabel.classList.toggle('disabled', !isRunning);
+
+      if (!currentRomKey) {
+        quickLoadBtn.disabled = true;
+        exportStateBtn.disabled = true;
+        stateMetaEl.textContent = 'No ROM loaded';
+        return;
+      }
+
+      try {
+        const record = await getStateFromIDB(currentRomKey);
+        if (record) {
+          quickLoadBtn.disabled = !isRunning;
+          exportStateBtn.disabled = !isRunning;
+          stateMetaEl.textContent = `Saved ${formatTime(record.updatedAt)} (${formatBytes(record.size)})`;
+        } else {
+          quickLoadBtn.disabled = true;
+          exportStateBtn.disabled = true;
+          stateMetaEl.textContent = 'No saved state yet';
+        }
+      } catch {
+        stateMetaEl.textContent = 'IndexedDB unavailable';
+      }
+    }
+
+    async function extractStateBlob(emu) {
+      if (typeof emu.saveState !== 'function') {
+        throw new Error('Emulator does not support saveState().');
+      }
+      const result = await emu.saveState();
+      const raw = result?.state ?? result;
+      if (raw instanceof Blob) return raw;
+      if (raw instanceof ArrayBuffer) return new Blob([raw], { type: 'application/octet-stream' });
+      if (ArrayBuffer.isView(raw)) return new Blob([raw.buffer], { type: 'application/octet-stream' });
+      throw new Error('Unexpected save state format.');
+    }
+
+    async function applyStateBlob(emu, blob) {
+      if (typeof emu.loadState !== 'function') {
+        throw new Error('Emulator does not support loadState().');
+      }
+      await emu.loadState(blob);
+    }
 
     function resetCanvas() {
       screenWrap.innerHTML = '<canvas id="gbc-canvas" width="160" height="144"></canvas>';
@@ -335,46 +506,137 @@
 
     async function launchGBC(romInput, label) {
       try {
-        statusEl.textContent = `Loading ${label}...`;
+        setStatus(`Loading ${label}...`);
         if (emulator) {
-          emulator.exit();
+          await emulator.exit();
           emulator = null;
         }
         const canvas = resetCanvas();
         emulator = await Nostalgist.gbc({
           element: canvas,
           rom: romInput,
-        }); //
-        statusEl.textContent = `Running: ${label}`;
+        });
+        currentRomLabel = label;
+        currentRomKey = normalizeRomKey(label);
+        await refreshStateUI();
+        setStatus(`Running: ${label}`);
       } catch (err) {
-        statusEl.textContent = `Failed to load ROM: ${err.message || err}`;
+        currentRomKey = null;
+        await refreshStateUI();
+        setStatus(`Failed to load ROM: ${err.message || err}`);
       }
     }
 
+    // Quick Save
+    quickSaveBtn.addEventListener('click', async () => {
+      if (!emulator || !currentRomKey) return;
+      try {
+        setStatus(`💾 Saving state for ${currentRomLabel}...`);
+        const blob = await extractStateBlob(emulator);
+        const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+        await refreshStateUI();
+        setStatus(`💾 Quick Saved (${formatBytes(record.size)}) → IndexedDB [${currentRomKey}]`);
+      } catch (err) {
+        setStatus(`❌ Quick Save failed: ${err.message || err}`);
+      }
+    });
+
+    // Quick Load
+    quickLoadBtn.addEventListener('click', async () => {
+      if (!emulator || !currentRomKey) return;
+      try {
+        setStatus(`📂 Loading saved state for ${currentRomLabel}...`);
+        const record = await getStateFromIDB(currentRomKey);
+        if (!record) {
+          setStatus('⚠️ No saved state found in IndexedDB for this game.');
+          return;
+        }
+        const blob = new Blob([record.data], { type: 'application/octet-stream' });
+        await applyStateBlob(emulator, blob);
+        setStatus(`📂 Quick Loaded state from ${formatTime(record.updatedAt)}`);
+      } catch (err) {
+        setStatus(`❌ Quick Load failed: ${err.message || err}`);
+      }
+    });
+
+    // Export .state
+    exportStateBtn.addEventListener('click', async () => {
+      if (!currentRomKey) return;
+      try {
+        setStatus('⬇️ Preparing .state export...');
+        let blob;
+        if (emulator && typeof emulator.saveState === 'function') {
+          blob = await extractStateBlob(emulator);
+          await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+          await refreshStateUI();
+        } else {
+          const record = await getStateFromIDB(currentRomKey);
+          if (!record) {
+            setStatus('⚠️ Nothing to export.');
+            return;
+          }
+          blob = new Blob([record.data], { type: 'application/octet-stream' });
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentRomKey}.state`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setStatus(`⬇️ Exported ${currentRomKey}.state (${formatBytes(blob.size)})`);
+      } catch (err) {
+        setStatus(`❌ Export failed: ${err.message || err}`);
+      }
+    });
+
+    // Import .state
+    importStateInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !emulator || !currentRomKey) return;
+
+      try {
+        setStatus(`⬆️ Importing ${file.name}...`);
+        const blob = new Blob([await file.arrayBuffer()], { type: 'application/octet-stream' });
+        await applyStateBlob(emulator, blob);
+        const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+        await refreshStateUI();
+        setStatus(`⬆️ Imported ${file.name} & synced to IndexedDB (${formatBytes(record.size)})`);
+      } catch (err) {
+        setStatus(`❌ Import failed: ${err.message || err}`);
+      }
+    });
+
     // 1. Load from local file picker
     romFileInput.addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+      const file = e.target.files?.[0];
       if (!file) return;
-      await launchGBC(file, file.name); //
+      await launchGBC(file, file.name);
     });
 
     // 2. Load from roms/ folder
     loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
-        statusEl.textContent = 'Please select a sample GBC game first.';
+        setStatus('Please select a sample GBC game first.');
         return;
       }
       const absUrl = new URL(path, window.location.href).href;
-      await launchGBC(absUrl, path); //
+      await launchGBC(absUrl, path);
     });
 
-    exitBtn.addEventListener('click', () => {
+    exitBtn.addEventListener('click', async () => {
       if (emulator) {
-        emulator.exit();
+        await emulator.exit();
         emulator = null;
+        currentRomKey = null;
+        currentRomLabel = '';
         resetCanvas();
-        statusEl.textContent = 'Stopped.';
+        await refreshStateUI();
+        setStatus('Stopped.');
       }
     });
 
