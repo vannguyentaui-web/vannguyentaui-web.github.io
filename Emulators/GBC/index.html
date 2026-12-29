@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GBC Emulator (Standalone Core)</title>
+  <title>GBC Emulator (Nostalgist.js)</title>
   <style>
     * {
       box-sizing: border-box;
@@ -42,20 +42,32 @@
       max-width: 760px;
       width: 100%;
     }
-    canvas {
-      background: #000;
+    .screen-wrap {
       width: 100%;
       max-width: 720px;
-      aspect-ratio: 4 / 3;
-      object-fit: contain;
-      image-rendering: pixelated;
+      background: #000;
       border: 3px solid #3a3a52;
       border-radius: 6px;
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
       transition: aspect-ratio 0.2s ease;
     }
-    canvas.ratio-4-3 { aspect-ratio: 4 / 3; object-fit: contain; }
-    canvas.ratio-16-9 { aspect-ratio: 16 / 9; object-fit: contain; }
-    canvas.ratio-stretch { aspect-ratio: 16 / 9; object-fit: fill; }
+    .screen-wrap.ratio-4-3 { aspect-ratio: 4 / 3; }
+    .screen-wrap.ratio-16-9 { aspect-ratio: 16 / 9; }
+    .screen-wrap.ratio-stretch { aspect-ratio: 16 / 9; }
+    .screen-wrap canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+      image-rendering: pixelated;
+    }
+    .screen-wrap.ratio-4-3 canvas,
+    .screen-wrap.ratio-16-9 canvas {
+      object-fit: contain;
+    }
+    .screen-wrap.ratio-stretch canvas {
+      object-fit: fill;
+    }
 
     .toolbar, .controls {
       display: flex;
@@ -119,7 +131,6 @@
       min-height: 16px;
       word-break: break-word;
     }
-
     .key-guide {
       width: 100%;
       background: #151521;
@@ -196,10 +207,12 @@
   </style>
 </head>
 <body>
-  <h1>🕹️ GBC Emulator (Standalone Core)</h1>
+  <h1>🕹️ GBC Emulator (Nostalgist.js)</h1>
 
   <div class="container">
-    <canvas id="gbc-canvas" class="ratio-4-3" width="160" height="144"></canvas>
+    <div id="screen-wrap" class="screen-wrap ratio-4-3">
+      <canvas id="gbc-canvas" width="160" height="144"></canvas>
+    </div>
 
     <div class="toolbar">
       <button id="ratio-4-3" class="ghost active-mode">4:3</button>
@@ -208,7 +221,7 @@
       <button id="toggle-mode-btn" class="secondary">🎮 Switch to Mobile Controls</button>
     </div>
 
-    <div id="status">Ready. Attach a self-hosted GBC core in GBCAdapter to play ROMs.</div>
+    <div id="status">Ready. Select a sample ROM or choose a .gbc / .gb file.</div>
 
     <div class="rom-panel">
       <div class="rom-panel-title">1. Sample ROMs (roms/ folder)</div>
@@ -231,7 +244,7 @@
           📂 Choose .gbc / .gb File
           <input type="file" id="rom-file" accept=".gbc,.gb" />
         </label>
-        <button id="reset-btn" class="secondary">Reset</button>
+        <button id="exit-btn" class="secondary">Stop</button>
       </div>
     </div>
 
@@ -246,34 +259,36 @@
       <div class="pad-main">
         <div class="dpad">
           <div class="dpad-empty"></div>
-          <div class="dpad-btn" data-btn="UP">▲</div>
+          <div class="dpad-btn" data-btn="up">▲</div>
           <div class="dpad-empty"></div>
-          <div class="dpad-btn" data-btn="LEFT">◀</div>
+          <div class="dpad-btn" data-btn="left">◀</div>
           <div class="dpad-empty"></div>
-          <div class="dpad-btn" data-btn="RIGHT">▶</div>
+          <div class="dpad-btn" data-btn="right">▶</div>
           <div class="dpad-empty"></div>
-          <div class="dpad-btn" data-btn="DOWN">▼</div>
+          <div class="dpad-btn" data-btn="down">▼</div>
           <div class="dpad-empty"></div>
         </div>
         <div class="ab-buttons">
-          <div class="action-btn" data-btn="B">B</div>
-          <div class="action-btn" data-btn="A">A</div>
+          <div class="action-btn" data-btn="b">B</div>
+          <div class="action-btn" data-btn="a">A</div>
         </div>
       </div>
       <div class="meta-buttons">
-        <div class="meta-btn" data-btn="SELECT">SELECT</div>
-        <div class="meta-btn" data-btn="START">START</div>
+        <div class="meta-btn" data-btn="select">SELECT</div>
+        <div class="meta-btn" data-btn="start">START</div>
       </div>
     </div>
   </div>
 
-  <script>
-    const canvas = document.getElementById('gbc-canvas');
+  <script type="module">
+    import { Nostalgist } from 'https://cdn.jsdelivr.net/npm/nostalgist@0.23.0/+esm'; //
+
+    const screenWrap = document.getElementById('screen-wrap');
     const statusEl = document.getElementById('status');
     const romSelect = document.getElementById('rom-select');
     const loadSampleBtn = document.getElementById('load-sample-btn');
     const romFileInput = document.getElementById('rom-file');
-    const resetBtn = document.getElementById('reset-btn');
+    const exitBtn = document.getElementById('exit-btn');
     const pcGuide = document.getElementById('pc-guide');
     const mobilePad = document.getElementById('mobile-pad');
     const toggleModeBtn = document.getElementById('toggle-mode-btn');
@@ -285,8 +300,8 @@
       'ratio-stretch': document.getElementById('ratio-stretch')
     };
     function setRatio(cls) {
-      canvas.classList.remove('ratio-4-3', 'ratio-16-9', 'ratio-stretch');
-      canvas.classList.add(cls);
+      screenWrap.classList.remove('ratio-4-3', 'ratio-16-9', 'ratio-stretch');
+      screenWrap.classList.add(cls);
       Object.entries(ratioButtons).forEach(([k, btn]) => btn.classList.toggle('active-mode', k === cls));
     }
     ratioButtons['ratio-4-3'].addEventListener('click', () => setRatio('ratio-4-3'));
@@ -310,87 +325,74 @@
     });
     applyControlMode();
 
-    // --- Self-Hosted Core Adapter ---
-    // Connect your own WasmBoy / BinjGB / custom GBC core here so the UI never depends on unverified CDNs.
-    const GBCAdapter = {
-      core: null,
-      async loadROM(arrayBuffer, name) {
-        if (!this.core || typeof this.core.loadROM !== 'function') {
-          throw new Error('No GBC core attached. Put your WasmBoy/BinjGB build in ./lib/ and wire GBCAdapter.core.');
-        }
-        await this.core.loadROM(new Uint8Array(arrayBuffer), canvas);
-        statusEl.textContent = `Running: ${name}`;
-      },
-      reset() {
-        if (this.core && typeof this.core.reset === 'function') {
-          this.core.reset();
-          statusEl.textContent = 'Game reset.';
-        }
-      },
-      setButton(btn, pressed) {
-        if (this.core && typeof this.core.setButton === 'function') {
-          this.core.setButton(btn, pressed);
-        }
-      }
-    };
+    // --- Nostalgist Launch & Cleanup ---
+    let emulator = null;
 
-    // 1. Load ROM from device
+    function resetCanvas() {
+      screenWrap.innerHTML = '<canvas id="gbc-canvas" width="160" height="144"></canvas>';
+      return document.getElementById('gbc-canvas');
+    }
+
+    async function launchGBC(romInput, label) {
+      try {
+        statusEl.textContent = `Loading ${label}...`;
+        if (emulator) {
+          emulator.exit();
+          emulator = null;
+        }
+        const canvas = resetCanvas();
+        emulator = await Nostalgist.gbc({
+          element: canvas,
+          rom: romInput,
+        }); //
+        statusEl.textContent = `Running: ${label}`;
+      } catch (err) {
+        statusEl.textContent = `Failed to load ROM: ${err.message || err}`;
+      }
+    }
+
+    // 1. Load from local file picker
     romFileInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      try {
-        statusEl.textContent = `Loading ${file.name}...`;
-        const buf = await file.arrayBuffer();
-        await GBCAdapter.loadROM(buf, file.name);
-      } catch (err) {
-        statusEl.textContent = err.message;
-      }
+      await launchGBC(file, file.name); //
     });
 
-    // 2. Load ROM from roms/ folder
+    // 2. Load from roms/ folder
     loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
         statusEl.textContent = 'Please select a sample GBC game first.';
         return;
       }
-      try {
-        statusEl.textContent = `Fetching ${path}...`;
-        const res = await fetch(path);
-        if (!res.ok) throw new Error(`File not found: ${path}`);
-        const buf = await res.arrayBuffer();
-        await GBCAdapter.loadROM(buf, path);
-      } catch (err) {
-        statusEl.textContent = `Load error: ${err.message}`;
+      const absUrl = new URL(path, window.location.href).href;
+      await launchGBC(absUrl, path); //
+    });
+
+    exitBtn.addEventListener('click', () => {
+      if (emulator) {
+        emulator.exit();
+        emulator = null;
+        resetCanvas();
+        statusEl.textContent = 'Stopped.';
       }
     });
 
-    resetBtn.addEventListener('click', () => GBCAdapter.reset());
-
-    // --- Keyboard Mapping (PC: WASD + Arrows) ---
-    const KEY_MAP = {
-      KeyW: 'UP', ArrowUp: 'UP',
-      KeyS: 'DOWN', ArrowDown: 'DOWN',
-      KeyA: 'LEFT', ArrowLeft: 'LEFT',
-      KeyD: 'RIGHT', ArrowRight: 'RIGHT',
-      KeyZ: 'A', KeyX: 'B',
-      ShiftLeft: 'SELECT', ShiftRight: 'SELECT',
-      Enter: 'START'
-    };
-    window.addEventListener('keydown', (e) => {
-      const btn = KEY_MAP[e.code];
-      if (btn) { e.preventDefault(); GBCAdapter.setButton(btn, true); }
-    });
-    window.addEventListener('keyup', (e) => {
-      const btn = KEY_MAP[e.code];
-      if (btn) { e.preventDefault(); GBCAdapter.setButton(btn, false); }
-    });
-
-    // --- Virtual Gamepad Mapping (Mobile) ---
+    // --- Virtual Gamepad (RetroArch button names) ---
     document.querySelectorAll('[data-btn]').forEach((el) => {
       const btn = el.getAttribute('data-btn');
-      const press = (e) => { e.preventDefault(); el.classList.add('active'); GBCAdapter.setButton(btn, true); };
-      const release = (e) => { e.preventDefault(); el.classList.remove('active'); GBCAdapter.setButton(btn, false); };
+
+      const press = (e) => {
+        e.preventDefault();
+        el.classList.add('active');
+        emulator?.pressDown?.(btn);
+      };
+      const release = (e) => {
+        e.preventDefault();
+        el.classList.remove('active');
+        emulator?.pressUp?.(btn);
+      };
+
       el.addEventListener('touchstart', press, { passive: false });
       el.addEventListener('touchend', release, { passive: false });
       el.addEventListener('touchcancel', release, { passive: false });
