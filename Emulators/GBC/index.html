@@ -42,13 +42,12 @@
       max-width: 760px;
       width: 100%;
     }
-    /* Nút Ẩn/Hiện UI nổi cố định góc trên phải */
     #toggle-ui-btn {
       position: fixed;
       top: 10px;
       right: 10px;
       z-index: 9999;
-      background: rgba(165, 94, 234, 0.9);
+      background: rgba(165, 94, 234, 0.92);
       color: #fff;
       border: 1px solid #d1a3ff;
       padding: 8px 12px;
@@ -57,7 +56,6 @@
       font-weight: 700;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     }
-    /* Chế độ ẩn toàn bộ UI, chỉ chừa màn hình + nút bấm */
     body.ui-hidden {
       padding: 4px;
       justify-content: center;
@@ -371,7 +369,6 @@
     const importStateLabel = document.getElementById('import-state-label');
     const importStateInput = document.getElementById('import-state-file');
 
-    // --- Ẩn / Hiện UI ---
     toggleUiBtn.addEventListener('click', () => {
       const hidden = document.body.classList.toggle('ui-hidden');
       toggleUiBtn.textContent = hidden ? '👁️ Hiện UI' : '👁️ Ẩn UI';
@@ -381,7 +378,6 @@
       statusEl.textContent = msg;
     }
 
-    // --- Aspect Ratio Switcher ---
     const ratioButtons = {
       'ratio-4-3': document.getElementById('ratio-4-3'),
       'ratio-16-9': document.getElementById('ratio-16-9'),
@@ -396,7 +392,6 @@
     ratioButtons['ratio-16-9'].addEventListener('click', () => setRatio('ratio-16-9'));
     ratioButtons['ratio-stretch'].addEventListener('click', () => setRatio('ratio-stretch'));
 
-    // --- Auto Detect Mobile vs PC + Manual Toggle ---
     let isMobileMode = ('ontouchstart' in window) ||
                        (navigator.maxTouchPoints > 0) ||
                        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -413,7 +408,6 @@
     });
     applyControlMode();
 
-    // --- IndexedDB Save State Storage ---
     const DB_NAME = 'gbc_nostalgist_states_v1';
     const STORE_NAME = 'states';
 
@@ -484,7 +478,6 @@
       return `${(bytes / 1024).toFixed(1)} KB`;
     }
 
-    // --- Nostalgist Launch & Save State Bridge ---
     let emulator = null;
     let currentRomKey = null;
     let currentRomLabel = '';
@@ -492,7 +485,7 @@
     async function refreshStateUI() {
       const isRunning = Boolean(emulator && currentRomKey);
       quickSaveBtn.disabled = !isRunning;
-      exportStateBtn.disabled = !isRunning; // Cho phép Export bất cứ lúc nào khi đang chơi
+      exportStateBtn.disabled = !isRunning;
       importStateInput.disabled = !isRunning;
       importStateLabel.classList.toggle('disabled', !isRunning);
 
@@ -564,7 +557,6 @@
       }
     }
 
-    // Quick Save
     quickSaveBtn.addEventListener('click', async () => {
       if (!emulator || !currentRomKey) return;
       try {
@@ -578,7 +570,6 @@
       }
     });
 
-    // Quick Load
     quickLoadBtn.addEventListener('click', async () => {
       if (!emulator || !currentRomKey) return;
       try {
@@ -596,7 +587,6 @@
       }
     });
 
-    // Export .state
     exportStateBtn.addEventListener('click', async () => {
       if (!currentRomKey) return;
       try {
@@ -605,6 +595,40 @@
         if (emulator && typeof emulator.saveState === 'function') {
           blob = await extractStateBlob(emulator);
           await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+          await refreshStateUI();
+        } else {
+          const record = await getStateFromIDB(currentRomKey);
+          if (!record) {
+            setStatus('⚠️ Nothing to export.');
+            return;
+          }
+          blob = new Blob([record.data], { type: 'application/octet-stream' });
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+          a.href = url;
+        a.download = `${currentRomKey}.state`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setStatus(`⬇️ Exported ${currentRomKey}.state (${formatBytes(blob.size)})`);
+      } catch (err) {
+        setStatus(`❌ Export failed: ${err.message || err}`);
+      }
+    });
+
+    importStateInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !emulator || !currentRomKey) return;
+
+      try {
+        setStatus(`⬆️ Importing ${file.name}...`);
+        const blob = new Blob([await file.arrayBuffer()], { type: 'application/octet-stream' });
+        await applyStateBlob(emulator, blob);
+        const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
         await refreshStateUI();
         setStatus(`⬆️ Imported ${file.name} & synced to IndexedDB (${formatBytes(record.size)})`);
       } catch (err) {
@@ -612,14 +636,12 @@
       }
     });
 
-    // 1. Load from local file picker
     romFileInput.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       await launchGBC(file, file.name);
     });
 
-    // 2. Load from roms/ folder
     loadSampleBtn.addEventListener('click', async () => {
       const path = romSelect.value;
       if (!path) {
@@ -642,7 +664,6 @@
       }
     });
 
-    // --- Virtual Gamepad (RetroArch button names) ---
     document.querySelectorAll('[data-btn]').forEach((el) => {
       const btn = el.getAttribute('data-btn');
 
