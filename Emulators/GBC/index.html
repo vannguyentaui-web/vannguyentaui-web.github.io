@@ -30,6 +30,53 @@
       font-size: 20px;
       letter-spacing: 0.5px;
     }
+
+    /* Floating tutorial video at top-right */
+    .guide-video-box {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 280px;
+      background: #1e1e2e;
+      border: 2px solid #a55eea;
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+      z-index: 999;
+      overflow: hidden;
+    }
+    .guide-video-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: #2b2b40;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffa502;
+    }
+    .guide-video-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .guide-video-actions button {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 4px;
+      border: none;
+      background: #3a3a52;
+      color: #fff;
+      cursor: pointer;
+    }
+    .guide-video-box video {
+      width: 100%;
+      max-height: 180px;
+      display: block;
+      background: #000;
+    }
+    .guide-video-box.collapsed video {
+      display: none;
+    }
+
     .container {
       background: #1e1e2e;
       padding: 14px;
@@ -227,9 +274,34 @@
       touch-action: none;
     }
     .meta-btn.active { background: #ffa502; color: #12121a; }
+
+    @media (max-width: 900px) {
+      .guide-video-box {
+        position: static;
+        width: 100%;
+        max-width: 760px;
+        margin-bottom: 10px;
+      }
+      .guide-video-box video {
+        max-height: 240px;
+      }
+    }
   </style>
 </head>
 <body>
+  <div id="guide-video-box" class="guide-video-box">
+    <div class="guide-video-header">
+      <span>🎬 Video hướng dẫn</span>
+      <div class="guide-video-actions">
+        <button id="toggle-video-btn" type="button">Thu gọn</button>
+        <button id="close-video-btn" type="button">✕</button>
+      </div>
+    </div>
+    <video id="guide-video" controls muted playsinline preload="metadata">
+      <source src="Screenrecorder-2026-12-30-10-52-30-303.mp4" type="video/mp4" />
+    </video>
+  </div>
+
   <h1>🕹️ GBC Emulator (Nostalgist.js)</h1>
 
   <div class="container">
@@ -321,6 +393,21 @@
 
   <script type="module">
     import { Nostalgist } from 'https://cdn.jsdelivr.net/npm/nostalgist@0.23.0/+esm';
+
+    // Tutorial video controls
+    const guideBox = document.getElementById('guide-video-box');
+    const guideVideo = document.getElementById('guide-video');
+    const toggleVideoBtn = document.getElementById('toggle-video-btn');
+    const closeVideoBtn = document.getElementById('close-video-btn');
+
+    toggleVideoBtn.addEventListener('click', () => {
+      guideBox.classList.toggle('collapsed');
+      toggleVideoBtn.textContent = guideBox.classList.contains('collapsed') ? 'Mở' : 'Thu gọn';
+    });
+    closeVideoBtn.addEventListener('click', () => {
+      guideVideo.pause();
+      guideBox.style.display = 'none';
+    });
 
     const screenWrap = document.getElementById('screen-wrap');
     const statusEl = document.getElementById('status');
@@ -468,14 +555,15 @@
         const record = await getStateFromIDB(currentRomKey);
         if (record) {
           quickLoadBtn.disabled = !isRunning;
-          exportStateBtn.disabled = !isRunning;
+          exportStateBtn.disabled = false;
           stateMetaEl.textContent = `Saved ${formatTime(record.updatedAt)} (${formatBytes(record.size)})`;
         } else {
           quickLoadBtn.disabled = true;
-          exportStateBtn.disabled = true;
+          exportStateBtn.disabled = !isRunning;
           stateMetaEl.textContent = 'No saved state yet';
         }
       } catch {
+        exportStateBtn.disabled = !isRunning;
         stateMetaEl.textContent = 'IndexedDB unavailable';
       }
     }
@@ -527,7 +615,6 @@
       }
     }
 
-    // Quick Save
     quickSaveBtn.addEventListener('click', async () => {
       if (!emulator || !currentRomKey) return;
       try {
@@ -535,133 +622,141 @@
         const blob = await extractStateBlob(emulator);
         const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
         await refreshStateUI();
-        setStatus(`💾 Quick Saved (${formatBytes(record.size)}) → IndexedDB [${currentRomKey}]`);
-      } catch (err) {
-        setStatus(`❌ Quick Save failed: ${err.message || err}`);
-      }
-    });
-
-    // Quick Load
-    quickLoadBtn.addEventListener('click', async () => {
-      if (!emulator || !currentRomKey) return;
-      try {
-        setStatus(`📂 Loading saved state for ${currentRomLabel}...`);
-        const record = await getStateFromIDB(currentRomKey);
-        if (!record) {
-          setStatus('⚠️ No saved state found in IndexedDB for this game.');
-          return;
-        }
-        const blob = new Blob([record.data], { type: 'application/octet-stream' });
-        await applyStateBlob(emulator, blob);
-        setStatus(`📂 Quick Loaded state from ${formatTime(record.updatedAt)}`);
-      } catch (err) {
-        setStatus(`❌ Quick Load failed: ${err.message || err}`);
-      }
-    });
-
-    // Export .state
-    exportStateBtn.addEventListener('click', async () => {
-      if (!currentRomKey) return;
-      try {
-        setStatus('⬇️ Preparing .state export...');
-        let blob;
-        if (emulator && typeof emulator.saveState === 'function') {
-          blob = await extractStateBlob(emulator);
-          await saveStateToIDB(currentRomKey, currentRomLabel, blob);
-          await refreshStateUI();
-        } else {
-          const record = await getStateFromIDB(currentRomKey);
-          if (!record) {
-            setStatus('⚠️ Nothing to export.');
-            return;
-          }
-          blob = new Blob([record.data], { type: 'application/octet-stream' });
-        }
-
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${currentRomKey}.state`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setStatus(`⬇️ Exported ${currentRomKey}.state (${formatBytes(blob.size)})`);
-      } catch (err) {
-        setStatus(`❌ Export failed: ${err.message || err}`);
-      }
-    });
-
-    // Import .state
-    importStateInput.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file || !emulator || !currentRomKey) return;
-
-      try {
-        setStatus(`⬆️ Importing ${file.name}...`);
-        const blob = new Blob([await file.arrayBuffer()], { type: 'application/octet-stream' });
-          await applyStateBlob(emulator, blob);
-        const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
-        await refreshStateUI();
-        setStatus(`⬆️ Imported ${file.name} & synced to IndexedDB (${formatBytes(record.size)})`);
-      } catch (err) {
-        setStatus(`❌ Import failed: ${err.message || err}`);
-      }
-    });
-
-    // 1. Load from local file picker
-    romFileInput.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      await launchGBC(file, file.name);
-    });
-
-    // 2. Load from roms/ folder
-    loadSampleBtn.addEventListener('click', async () => {
-      const path = romSelect.value;
-      if (!path) {
-        setStatus('Please select a sample GBC game first.');
-        return;
-      }
-      const absUrl = new URL(path, window.location.href).href;
-      await launchGBC(absUrl, path);
-    });
-
-    exitBtn.addEventListener('click', async () => {
-      if (emulator) {
-        await emulator.exit();
-        emulator = null;
-        currentRomKey = null;
-        currentRomLabel = '';
-        resetCanvas();
-        await refreshStateUI();
-        setStatus('Stopped.');
-      }
-    });
-
-    // --- Virtual Gamepad (RetroArch button names) ---
-    document.querySelectorAll('[data-btn]').forEach((el) => {
-      const btn = el.getAttribute('data-btn');
-
-      const press = (e) => {
-        e.preventDefault();
-        el.classList.add('active');
-        emulator?.pressDown?.(btn);
-      };
-      const release = (e) => {
-        e.preventDefault();
-        el.classList.remove('active');
-        emulator?.pressUp?.(btn);
-      };
-
-      el.addEventListener('touchstart', press, { passive: false });
-      el.addEventListener('touchend', release, { passive: false });
-      el.addEventListener('touchcancel', release, { passive: false });
-      el.addEventListener('mousedown', press);
-      el.addEventListener('mouseup', release);
-      el.addEventListener('mouseleave', release);
-    });
-  </script>
+        setStatus(💾 Quick Saved (${formatBytes(record.size)}) → IndexedDB [${currentRomKey}]);
+} catch (err) {
+setStatus(❌ Quick Save failed: ${err.message || err});
+}
+});
+quickLoadBtn.addEventListener('click', async () => {
+if (!emulator || !currentRomKey) return;
+try {
+setStatus(📂 Loading saved state for ${currentRomLabel}...);
+const record = await getStateFromIDB(currentRomKey);
+if (!record) {
+setStatus('⚠️ No saved state found in IndexedDB for this game.');
+return;
+}
+const blob = new Blob([record.data], { type: 'application/octet-stream' });
+await applyStateBlob(emulator, blob);
+setStatus(📂 Quick Loaded state from ${formatTime(record.updatedAt)});
+} catch (err) {
+setStatus(❌ Quick Load failed: ${err.message || err});
+}
+});
+exportStateBtn.addEventListener('click', async () => {
+if (!currentRomKey) return;
+try {
+setStatus('⬇️ Preparing .state export...');
+let blob;
+if (emulator && typeof emulator.saveState === 'function') {
+blob = await extractStateBlob(emulator);
+await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+await refreshStateUI();
+} else {
+const record = await getStateFromIDB(currentRomKey);
+if (!record) {
+setStatus('⚠️ Nothing to export.');
+return;
+}
+blob = new Blob([record.data], { type: 'application/octet-stream' });
+}
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = ${currentRomKey}.state;
+document.body.appendChild(a);
+a.click();
+a.remove();
+setTimeout(() => URL.revokeObjectURL(url), 1500);
+setStatus(⬇️ Exported ${currentRomKey}.state (${formatBytes(blob.size)}));
+} catch (err) {
+setStatus(❌ Export failed: ${err.message || err});
+}
+});
+importStateInput.addEventListener('change', async (e) => {
+const file = e.target.files?.[0];
+e.target.value = '';
+if (!file || !emulator || !currentRomKey) return;
+try {
+setStatus(⬆️ Importing ${file.name}...);
+const blob = new Blob([await file.arrayBuffer()], { type: 'application/octet-stream' });
+await applyStateBlob(emulator, blob);
+const record = await saveStateToIDB(currentRomKey, currentRomLabel, blob);
+await refreshStateUI();
+setStatus(⬆️ Imported ${file.name} & synced to IndexedDB (${formatBytes(record.size)}));
+} catch (err) {
+setStatus(❌ Import failed: ${err.message || err});
+}
+});
+romFileInput.addEventListener('change', async (e) => {
+const file = e.target.files?.[0];
+if (!file) return;
+await launchGBC(file, file.name);
+});
+loadSampleBtn.addEventListener('click', async () => {
+const path = romSelect.value;
+if (!path) {
+setStatus('Please select a sample GBC game first.');
+return;
+}
+const absUrl = new URL(path, window.location.href).href;
+await launchGBC(absUrl, path);
+});
+exitBtn.addEventListener('click', async () => {
+if (emulator) {
+await emulator.exit();
+emulator = null;
+currentRomKey = null;
+currentRomLabel = '';
+resetCanvas();
+await refreshStateUI();
+setStatus('Stopped.');
+}
+});
+// --- PC Keyboard Mapping ---
+const KEY_MAP = {
+KeyW: 'up', ArrowUp: 'up',
+KeyS: 'down', ArrowDown: 'down',
+KeyA: 'left', ArrowLeft: 'left',
+KeyD: 'right', ArrowRight: 'right',
+KeyZ: 'a', KeyX: 'b',
+ShiftLeft: 'select', ShiftRight: 'select',
+Enter: 'start'
+};
+window.addEventListener('keydown', (e) => {
+const btn = KEY_MAP[e.code];
+if (btn && emulator) {
+e.preventDefault();
+emulator.pressDown?.(btn);
+}
+});
+window.addEventListener('keyup', (e) => {
+const btn = KEY_MAP[e.code];
+if (btn && emulator) {
+e.preventDefault();
+emulator.pressUp?.(btn);
+}
+});
+// --- Virtual Gamepad (RetroArch button names) ---
+document.querySelectorAll('[data-btn]').forEach((el) => {
+const btn = el.getAttribute('data-btn');
+const press = (e) => {
+e.preventDefault();
+el.classList.add('active');
+emulator?.pressDown?.(btn);
+};
+const release = (e) => {
+e.preventDefault();
+el.classList.remove('active');
+emulator?.pressUp?.(btn);
+};
+el.addEventListener('touchstart', press, { passive: false });
+el.addEventListener('touchend', release, { passive: false });
+el.addEventListener('touchcancel', release, { passive: false });
+el.addEventListener('mousedown', press);
+el.addEventListener('mouseup', release);
+el.addEventListener('mouseleave', release);
+});
+</script>
 </body>
 </html>
