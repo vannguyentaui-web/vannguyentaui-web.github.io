@@ -30,6 +30,67 @@
       font-size: 20px;
       letter-spacing: 0.5px;
     }
+
+    /* Floating tutorial video at top-right */
+    .guide-video-box {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 280px;
+      background: #1e1e2e;
+      border: 2px solid #ff4757;
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+      z-index: 999;
+      overflow: hidden;
+    }
+    .guide-video-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: #2b2b40;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffa502;
+    }
+    .guide-video-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .guide-video-actions button {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 4px;
+      border: none;
+      background: #3a3a52;
+      color: #fff;
+      cursor: pointer;
+    }
+    .guide-video-body {
+      padding: 6px;
+      background: #000;
+    }
+    .guide-video-box video {
+      width: 100%;
+      max-height: 180px;
+      display: block;
+      background: #000;
+      border-radius: 4px;
+    }
+    .guide-video-error {
+      display: none;
+      padding: 10px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #ffa502;
+      background: #151521;
+      text-align: center;
+    }
+    .guide-video-box.collapsed .guide-video-body {
+      display: none;
+    }
+
     .container {
       background: #1e1e2e;
       padding: 14px;
@@ -238,9 +299,39 @@
       color: #12121a;
       border-color: #ffc048;
     }
+
+    @media (max-width: 900px) {
+      .guide-video-box {
+        position: static;
+        width: 100%;
+        max-width: 760px;
+        margin-bottom: 10px;
+      }
+      .guide-video-box video {
+        max-height: 240px;
+      }
+    }
   </style>
 </head>
 <body>
+  <div id="guide-video-box" class="guide-video-box">
+    <div class="guide-video-header">
+      <span>🎬 Video hướng dẫn</span>
+      <div class="guide-video-actions">
+        <button id="toggle-video-btn" type="button">Thu gọn</button>
+        <button id="close-video-btn" type="button">✕</button>
+      </div>
+    </div>
+    <div class="guide-video-body">
+      <video id="guide-video" controls muted playsinline preload="metadata">
+        <source src="tuto.mp4" type="video/mp4" />
+      </video>
+      <div id="guide-video-error" class="guide-video-error">
+        Không tải được <strong>tuto.mp4</strong>. Hãy kiểm tra file đã nằm cùng thư mục với <code>index.html</code> chưa.
+      </div>
+    </div>
+  </div>
+
   <h1>🎮 NES Emulator (JSNES)</h1>
 
   <div class="container">
@@ -322,6 +413,31 @@
   <!-- Load JSNES from CDN -->
   <script src="https://unpkg.com/jsnes/dist/jsnes.min.js"></script>
   <script>
+    // Tutorial video controls
+    const guideBox = document.getElementById('guide-video-box');
+    const guideVideo = document.getElementById('guide-video');
+    const guideVideoError = document.getElementById('guide-video-error');
+    const toggleVideoBtn = document.getElementById('toggle-video-btn');
+    const closeVideoBtn = document.getElementById('close-video-btn');
+
+    guideVideo.addEventListener('error', () => {
+      guideVideo.style.display = 'none';
+      guideVideoError.style.display = 'block';
+    });
+    guideVideo.addEventListener('loadedmetadata', () => {
+      guideVideoError.style.display = 'none';
+      guideVideo.style.display = 'block';
+    });
+
+    toggleVideoBtn.addEventListener('click', () => {
+      guideBox.classList.toggle('collapsed');
+      toggleVideoBtn.textContent = guideBox.classList.contains('collapsed') ? 'Mở' : 'Thu gọn';
+    });
+    closeVideoBtn.addEventListener('click', () => {
+      guideVideo.pause();
+      guideBox.style.display = 'none';
+    });
+
     const SCREEN_WIDTH = 256;
     const SCREEN_HEIGHT = 240;
     const FRAMEBUFFER_SIZE = SCREEN_WIDTH * SCREEN_HEIGHT;
@@ -542,27 +658,26 @@
       START: jsnes.Controller.BUTTON_START
     };
 
-    document.querySelectorAll('[data-btn]').
-    forEach((el) => {
-const btnName = el.getAttribute('data-btn');
-const nesBtn = BTN_MAP[btnName];
-const press = (e) => {
-e.preventDefault();
-el.classList.add('active');
-nes.buttonDown(1, nesBtn);
-};
-const release = (e) => {
-e.preventDefault();
-el.classList.remove('active');
-nes.buttonUp(1, nesBtn);
-};
-el.addEventListener('touchstart', press, { passive: false });
-el.addEventListener('touchend', release, { passive: false });
-el.addEventListener('touchcancel', release, { passive: false });
-el.addEventListener('mousedown', press);
-el.addEventListener('mouseup', release);
-el.addEventListener('mouseleave', release);
-});
-</script>
+    document.querySelectorAll('[data-btn]').forEach((el) => {
+      const btnName = el.getAttribute('data-btn');
+      const nesBtn = BTN_MAP[btnName];
+            const press = (e) => {
+        e.preventDefault();
+        el.classList.add('active');
+        nes.buttonDown(1, nesBtn);
+      };
+      const release = (e) => {
+        e.preventDefault();
+        el.classList.remove('active');
+        nes.buttonUp(1, nesBtn);
+      };
+      el.addEventListener('touchstart', press, { passive: false });
+      el.addEventListener('touchend', release, { passive: false });
+      el.addEventListener('touchcancel', release, { passive: false });
+      el.addEventListener('mousedown', press);
+      el.addEventListener('mouseup', release);
+      el.addEventListener('mouseleave', release);
+    });
+  </script>
 </body>
 </html>
