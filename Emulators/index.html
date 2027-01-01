@@ -1,3 +1,42 @@
-<h1> OPEN EMULATORS</h1>
-1: NES: <button onclick="window.open('GBC')">Click</button>
-2: GBC: <button onclick="window.open('NES')">Click</button>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trình Giả Lập Game</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #1e1e2e;
+            color: #ffffff;
+        }
+        .container {
+            display: flex;
+            gap: 20px;
+        }
+        .btn {
+            text-decoration: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            border-radius: 8px;
+        }
+        .nes { background-color: #e60012; }
+        .gbc { background-color: #6a0dad; }
+    </style>
+</head>
+<body>
+    <h1>Chọn Trình Giả Lập</h1>
+    <div class="container">
+        <a href="./NES/" class="btn nes">Chơi NES</a>
+        <a href="./GBC/" class="btn gbc">Chơi GBC</a>
+    </div>
+</body>
+</html>
